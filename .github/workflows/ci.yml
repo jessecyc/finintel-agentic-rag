@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install "ruff>=0.6"
+      - run: ruff check src tests scripts benchmarks
+      - run: ruff format --check src tests scripts benchmarks
+
+  test:
+    # Mock mode: no API keys, no network. Integration tests run against a real pgvector service.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: finintel_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      FININTEL_TEST_PG_URL: postgresql+psycopg://postgres:postgres@localhost:5432/finintel_test
+      FININTEL_LLM_PROVIDER: mock
+      FININTEL_ALLOW_PAID_APIS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: pytest --cov=finintel --cov-report=xml --cov-report=term-missing:skip-covered
+      - uses: actions/upload-artifact@v4
+        if: matrix.python-version == '3.13'
+        with: { name: coverage, path: coverage.xml }
+
+  evaluation-smoke:
+    # Proves the evaluation harness runs end-to-end on the synthetic corpus (no network, no keys).
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip }
+      - run: pip install -e ".[dev]"
+      - run: python -m finintel demo --workdir data/demo
+      - name: Build dataset and evaluate
+        env:
+          FININTEL_DATABASE_URL: sqlite:///data/demo/demo.db
+          FININTEL_DATA_DIR: data/demo
+          FININTEL_EMBEDDING_PROVIDER: hash
+          FININTEL_RERANKER_PROVIDER: lexical
+        run: |
+          python -m finintel build-dataset --out /tmp/ci_qa.jsonl --max-per-category 4
+          python -m finintel evaluate --dataset /tmp/ci_qa.jsonl --out /tmp/ci_eval --run-name ci --no-ablations
+      - uses: actions/upload-artifact@v4
+        with: { name: evaluation-smoke, path: /tmp/ci_eval }
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: finintel:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

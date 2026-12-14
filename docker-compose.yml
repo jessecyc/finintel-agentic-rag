@@ -1,0 +1,82 @@
+# Local stack: PostgreSQL+pgvector, Redis, API, UI (+ optional Jaeger for traces).
+#   docker compose up -d db redis api ui
+#   docker compose run --rm ingest          # real SEC ingestion (needs SEC_USER_AGENT in .env)
+#   docker compose --profile observability up -d jaeger
+x-app-env: &app-env
+  FININTEL_DATABASE_URL: postgresql+psycopg://finintel:finintel@db:5432/finintel
+  FININTEL_DATABASE_READONLY_URL: postgresql+psycopg://finintel_reader:${FININTEL_READER_PASSWORD:-reader}@db:5432/finintel
+  FININTEL_REDIS_URL: redis://redis:6379/0
+  FININTEL_CACHE_BACKEND: redis
+  FININTEL_RATE_LIMIT_BACKEND: redis
+  FININTEL_EMBEDDING_PROVIDER: ${FININTEL_EMBEDDING_PROVIDER:-fastembed}
+  FININTEL_RERANKER_PROVIDER: ${FININTEL_RERANKER_PROVIDER:-cross_encoder}
+  FININTEL_LLM_PROVIDER: ${FININTEL_LLM_PROVIDER:-mock}
+  FININTEL_ALLOW_PAID_APIS: ${FININTEL_ALLOW_PAID_APIS:-false}
+  FININTEL_OTEL_ENABLED: ${FININTEL_OTEL_ENABLED:-false}
+  FININTEL_OTEL_EXPORTER: ${FININTEL_OTEL_EXPORTER:-otlp}
+  FININTEL_OTEL_ENDPOINT: http://jaeger:4318/v1/traces
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: finintel
+      POSTGRES_PASSWORD: finintel
+      POSTGRES_DB: finintel
+      FININTEL_READER_PASSWORD: ${FININTEL_READER_PASSWORD:-reader}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finintel -d finintel"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  api:
+    build: .
+    env_file: [{ path: .env, required: false }]
+    environment: *app-env
+    volumes: ["./data:/app/data"]
+    ports: ["8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  ui:
+    build: .
+    command: ["finintel", "ui", "--port", "8501", "--host", "0.0.0.0"]
+    environment:
+      <<: *app-env
+      FININTEL_API_URL: http://api:8000
+    ports: ["8501:8501"]
+    depends_on: [api]
+
+  ingest:
+    build: .
+    profiles: ["tools"]
+    command: ["finintel", "ingest"]
+    env_file: [{ path: .env, required: false }]
+    environment: *app-env
+    volumes: ["./data:/app/data"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    profiles: ["observability"]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports: ["16686:16686", "4318:4318"]
+
+volumes:
+  pgdata:

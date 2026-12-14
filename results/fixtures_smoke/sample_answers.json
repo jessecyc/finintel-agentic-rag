@@ -1,0 +1,86 @@
+{
+  "F_agent": [
+    {
+      "question": "What was Initech Software's total revenue in fiscal year 2024?",
+      "answer": "**Answer** - Initech Software Inc. reported revenue of $36.70B for FY2024. [1] **Context from filings** _(quoted, untrusted source text)_ > Revenue for fiscal year 2024 was $36.70 billion, up 15% from a year ago. [2] **Sources** - [1] Initech Software Inc. \u2014 Revenue FY2024 (us-gaap:Revenues), as reported in 10-K filed 2024-07-28 (accession 0009000003-24-000010) \u2014 https://www.sec.gov/Archives/edgar/data/9000003/000900000324000010/init-20240630.htm - [2] Initech Software Inc. 10-K FY2024 \u2014 Management's Discussion and Analysis of Financial Condition and Results of Operations \u2014 https://www.sec.gov/Archives/edgar/data/9000003/000900000324000010/init-20240630.htm"
+    },
+    {
+      "question": "How much operating income did Globex Devices report in FY2024?",
+      "answer": "**Answer** - Globex Devices Inc. reported operating income of $14.50B for FY2024. [1] **Context from filings** _(quoted, untrusted source text)_ > Cash provided by operating activities was $13,800 million in fiscal year 2024. [2] **Sources** - [1] Globex Devices Inc. \u2014 Operating income FY2024 (us-gaap:OperatingIncomeLoss), as reported in 10-K filed 2024-11-01 (accession 0009000002-24-000010) \u2014 https://www.sec.gov/Archives/edgar/data/9000002/000900000224000010/glbx-20240928.htm - [2] Globex Devices Inc. 10-K FY2024 \u2014 Management's Discussion and Analysis of Financial Condition and Results of Operations \u2014 https://www.sec.gov/Archives/edgar/data/9000002/000900000224000010/glbx-20240928.htm"
+    },
+    {
+      "question": "What were Acme Semiconductor's total assets at the end of fiscal 2023?",
+      "answer": "**Answer** - Acme Semiconductor Corp reported total assets of $26.10B for FY2023. [1] **Context from filings** _(quoted, untrusted source text)_ > Revenue for fiscal year 2023 was $10.87 billion, down 4% from a year ago. [2] > Cash provided by operating activities was $3,120 million in fiscal year 2023. [2] **Sources** - [1] Acme Semiconductor Corp \u2014 Total assets FY2023 (us-gaap:Assets), as reported in 10-K filed 2024-02-21 (accession 0009000001-24-000010) \u2014 https://www.sec.gov/Archives/edgar/data/9000001/000900000124000010/acme-20240128.htm - [2] Acme Semiconductor Corp 10-K FY2023 \u2014 Management's Discussion and Analysis of Financial Condition and Results of Operations \u2014 https://www.sec.gov/Archives/edgar/data/9000001/000900000123000010/acme-20230129.htm"
+    },
+    {
+      "question": "What was Initech Software's total revenue in fiscal year 2022?",
+      "answer": "**Answer** - Initech Software Inc. reported revenue of $28.10B for FY2022. [1] **Context from filings** _(quoted, untrusted source text)_ > Revenue for fiscal year 2022 was $28.10 billion, up 15% from a year ago. [2] **Sources** - [1] Initech Software Inc. \u2014 Revenue FY2022 (us-gaap:Revenues), as reported in 10-K filed 2024-07-28 (accession 0009000003-24-000010) \u2014 https://www.sec.gov/Archives/edgar/data/9000003/000900000324000010/init-20240630.htm - [2] Initech Software Inc. 10-K FY2022 \u2014 Management's Discussion and Analysis of Financial Condition and Results of Operations \u2014 https://www.sec.gov/Archives/edgar/data/9000003/000900000322000010/init-20220630.htm"
+    },
+    {
+      "question": "By how much did Acme Semiconductor's revenue grow in fiscal 2024 compared with the prior year?",
+      "answer": "**Answer** - Acme Semiconductor Corp reported revenue of $15.96B for FY2024. [1] - Acme Semiconductor Corp's revenue growth for FY2024 was 46.83% (deterministic calculation from reported figures). [3] **Comparison** | Company | Fiscal year | Revenue | Revenue growth | |---|---|---|---| | ACME | FY2024 | $15.96B | 46.83% | **Calculations (deterministic)** - Revenue growth ACME FY2024: `current / prior - 1` with current = $15.96B, prior = $10.87B \u2192 **46.83%** [1][2][3] **Sources** - [1] Acme Semiconductor Corp \u2014 Revenue FY2024 (us-gaap:Revenues), as reported in 10-K filed 2024-02-21 (accession 0009000001-24-000010) \u2014 https://www.sec.gov/Archives/edgar/data/9000001/000900000124000010/acme-20240128.htm - [2] Acme Semiconductor Corp \u2014 Revenue FY2023 (us-gaap:Revenues), as reported in 10-K filed 2024-02-21 (accession 0009000001-24-000010) \u2014 https://www.sec.gov/Archives/edgar/data/9000001/000900000124000010/acme-20240128.htm - [3] Calculation: Revenue growth FY2024 = current / prior - 1"
+    },
+    {
+      "question": "Compare Acme Semiconductor and Globex Devices on revenue in fiscal 2024.",
+      "answer": "**Answer** - Acme Semiconductor Corp reported revenue of $15.96B for FY2024. [1] - Globex Devices Inc. reported revenue of $66.20B for FY2024. [2] **Comparison** | Company | Fiscal year | Revenue | |---|---|---| | ACME | FY2024 | $15.96B | | GLBX | FY2024 | $66.20B | **Interpretation** _(rule-based, derived only from the figures above)_ - In FY2024, Globex Devices Inc. had the highest revenue among the companies compared ($66.20B). **Context from filings** _(quoted, untrusted source text)_ > Revenue for fiscal year 2024 was $66.20 billion, up 7% from a year ago. [3] **Sources** - [1] Acme Semiconductor Corp \u2014 Revenue FY2024 (us-gaap:Revenues), as reported in 10-K filed 2024-02-21 (accession 0009000001-24-000010) \u2014 https://www.sec.gov/Archives/edgar/data/9000001/000900000124000010/acme-20240128.htm - [2] Globex Devices Inc. \u2014 Revenue FY2024 (us-gaap:Revenues), as reported in 10-K filed 2024-11-01 (accession 0009000002-24-000010) \u2014 https://www.sec.gov/Archives/edgar/data/9000002/000900000224000010/glbx-20240928.htm - [3] Globex Devices Inc. 10-K FY2024 \u2014 Management's Discussion and Analysis of Financial Condition and Results of Operations \u2014 https://www.sec.gov/Archives/edgar/data/9000002/000900000224000010/glbx-20240928.htm"
+    },
+    {
+      "question": "Did Initech Software's revenue growth in fiscal 2024 translate into higher operating profitability?",
+      "answer": "**Answer** - Initech Software Inc.'s operating margin for FY2024 was 34.60% (deterministic calculation from reported figures). [3] - Initech Software Inc.'s revenue growth for FY2024 was 15.05% (deterministic calculation from reported figures). [5] - Initech Software Inc.'s operating income growth for FY2024 was 23.30% (deterministic calculation from reported figures). [7] **Comparison** | Company | Fiscal year | Operating margin | Revenue growth | Operating income growth | |---|---|---|---|---| | INIT | FY2024 | 34.60% | 15.05% | 23.30% | **Calculations (deterministic)** - Operating margin INIT FY2024: `operating_income / revenue` with operating_income = $12.70B, revenue = $36.70B \u2192 **34.60%** [1][2][3] - Revenue growth INIT FY2024: `current / prior - 1` with current = $36.70B, prior = $31.90B \u2192 **15.05%** [2][4][5] - Operating income growth INIT FY2024: `current / prior - 1` with current = $12.70B, prior = $10.30B \u2192 **23.30%** [1][6][7] **Interpretation** _(rule-based, derived only from the figures above)_ - FY2024 (Initech Software Inc.): revenue changed 15.05%, operating income changed 23.30%, operating margin moved +2.32 percentage points to 34.60% \u2014 revenue growth translated into higher operating profitability (operating leverage). **Context from filings** _(quoted, untrusted source text)_ > Revenue for fiscal year 2024 was $36.70 billion, up 15% from a year ago. [8] > Cash provided by operating activities was $14,900 million in fiscal year 2024. [8] **Sources** - [1] I"
+    },
+    {
+      "question": "Identify the major changes in Acme Semiconductor's risk disclosures between fiscal 2023 and 2024.",
+      "answer": "**Answer** - Compared with its FY2023 10-K, Acme Semiconductor Corp's FY2024 risk factors contain 2 new passages, 0 removed passages and 0 modified passages. - New risk factor: \u201cEvolving regulation of artificial intelligence could increase our compliance costs.\u201d [1] - New risk factor: \u201cNew laws and regulations governing the development and use of artificial intelligence may require changes to our products, increase compliance costs and reduce demand from certain customers.\u201d [1] **Acme Semiconductor Corp risk factor changes FY2023\u2192FY2024** | Change | Risk factor | |---|---| | added | Evolving regulation of artificial intelligence could increase our compliance costs. | | added | New laws and regulations governing the development and use of artificial intelligence may require changes to our products, increase compliance costs and reduce | **Sources** - [1] Acme Semiconductor Corp 10-K FY2024 \u2014 Risk Factors \u2014 https://www.sec.gov/Archives/edgar/data/9000001/000900000124000010/acme-20240128.htm - [2] Acme Semiconductor Corp 10-K FY2023 \u2014 Risk Factors \u2014 https://www.sec.gov/Archives/edgar/data/9000001/000900000123000010/acme-20230129.htm"
+    },
+    {
+      "question": "What was Tesla's total revenue in fiscal 2023?",
+      "answer": "**Insufficient evidence.** I could not find data to answer this question (no company from the ingested corpus was recognized (mentioned: Tesla)). **Unavailable** - no company from the ingested corpus was recognized (mentioned: Tesla)"
+    },
+    {
+      "question": "What is the weather forecast for New York tomorrow?",
+      "answer": "**Insufficient evidence.** I could not find data to answer this question (no company from the ingested corpus was recognized (mentioned: New York)). **Unavailable** - no company from the ingested corpus was recognized (mentioned: New York)"
+    }
+  ],
+  "E_rag_hybrid_rerank": [
+    {
+      "question": "What was Initech Software's total revenue in fiscal year 2024?",
+      "answer": "**Answer** - Initech Software Inc.'s revenue for FY2024 was $36.70B. [1] **Sources** - [1] Initech Software Inc. 10-K FY2024 \u2014 Management's Discussion and Analysis of Financial Condition and Results of Operations \u2014 https://www.sec.gov/Archives/edgar/data/9000003/000900000324000010/init-20240630.htm"
+    },
+    {
+      "question": "How much operating income did Globex Devices report in FY2024?",
+      "answer": "**Answer** - Globex Devices Inc.'s operating income for FY2024 was $14.50B. [1] **Sources** - [1] Globex Devices Inc. 10-K FY2024 \u2014 Management's Discussion and Analysis of Financial Condition and Results of Operations \u2014 https://www.sec.gov/Archives/edgar/data/9000002/000900000224000010/glbx-20240928.htm"
+    },
+    {
+      "question": "What were Acme Semiconductor's total assets at the end of fiscal 2023?",
+      "answer": "**Answer** - Acme Semiconductor Corp's total assets for FY2023 was $26.10B. [1] **Sources** - [1] Acme Semiconductor Corp 10-K FY2023 \u2014 Financial Statements and Supplementary Data \u2014 https://www.sec.gov/Archives/edgar/data/9000001/000900000123000010/acme-20230129.htm"
+    },
+    {
+      "question": "What was Initech Software's total revenue in fiscal year 2022?",
+      "answer": "**Answer** - Initech Software Inc.'s revenue for FY2022 was $28.10B. [1] **Sources** - [1] Initech Software Inc. 10-K FY2022 \u2014 Management's Discussion and Analysis of Financial Condition and Results of Operations \u2014 https://www.sec.gov/Archives/edgar/data/9000003/000900000322000010/init-20220630.htm"
+    },
+    {
+      "question": "By how much did Acme Semiconductor's revenue grow in fiscal 2024 compared with the prior year?",
+      "answer": "**Insufficient evidence.** **Unavailable** - Acme Semiconductor Corp Revenue growth FY2024: not found in retrieved passages"
+    },
+    {
+      "question": "Compare Acme Semiconductor and Globex Devices on revenue in fiscal 2024.",
+      "answer": "**Answer** - Acme Semiconductor Corp's revenue for FY2024 was $15.96B. [1] - Globex Devices Inc.'s revenue for FY2024 was $66.20B. [2] **Sources** - [1] Acme Semiconductor Corp 10-K FY2024 \u2014 Management's Discussion and Analysis of Financial Condition and Results of Operations \u2014 https://www.sec.gov/Archives/edgar/data/9000001/000900000124000010/acme-20240128.htm - [2] Globex Devices Inc. 10-K FY2024 \u2014 Management's Discussion and Analysis of Financial Condition and Results of Operations \u2014 https://www.sec.gov/Archives/edgar/data/9000002/000900000224000010/glbx-20240928.htm"
+    },
+    {
+      "question": "Did Initech Software's revenue growth in fiscal 2024 translate into higher operating profitability?",
+      "answer": "**Insufficient evidence.** **Unavailable** - Initech Software Inc. Revenue growth FY2024: not found in retrieved passages - Initech Software Inc. Operating margin FY2024: not found in retrieved passages"
+    },
+    {
+      "question": "Identify the major changes in Acme Semiconductor's risk disclosures between fiscal 2023 and 2024.",
+      "answer": "**Insufficient evidence.**"
+    },
+    {
+      "question": "What was Tesla's total revenue in fiscal 2023?",
+      "answer": "**Insufficient evidence.** no company from the ingested corpus was recognized (mentioned: Tesla)"
+    },
+    {
+      "question": "What is the weather forecast for New York tomorrow?",
+      "answer": "**Insufficient evidence.** no company from the ingested corpus was recognized (mentioned: New York)"
+    }
+  ]
+}

@@ -1,0 +1,120 @@
+# Design decisions
+
+Each entry: the decision, why it was made, and the trade-off accepted. Every listed
+technology has a concrete, testable job; none was added for keyword coverage.
+
+## Data and correctness
+
+**D1. Numbers come from XBRL facts, not from text.** SEC Company Facts gives tagged,
+unit-annotated values with accession numbers. Reading numbers from HTML tables is
+error-prone (wrong column, scale, sign). Text retrieval is kept for narrative questions, for
+supporting context, and as a fallback when a fact is missing.
+*Trade-off:* XBRL tags vary by company and over time, so the metric catalog
+(`financial/metrics.py`) maps each business metric to ordered concept candidates and records
+which concept was used.
+
+**D2. The fiscal year is derived from the period end date, not from the filing's `fy`.**
+In Company Facts, `fy`/`fp` describe the filing: the FY2024 10-K tags FY2022 and FY2023
+values with `fy=2024`. `FiscalCalendar` uses the company's `fiscalYearEnd` with a ±10-day
+tolerance for 52/53-week years (NVIDIA ends on the last Sunday of January, Apple on the last
+Saturday of September), labelling years that end in the first week of January by the prior
+year. A sanity check counts mismatches against current-period 10-K facts.
+
+**D3. Every observation is stored, and a value is chosen with an explicit policy.**
+`latest` (reflects restatements), `original` (as first reported), or `as_of=<date>` (only
+values filed on or before the date). `as_of` is what prevents look-ahead bias in
+historical analysis or backtests. Restatements are surfaced to users (`restated` flag,
+`detect_fact_conflicts` tool) rather than silently resolved.
+
+**D4. Units and scale are preserved.** Values are stored in their reported unit (`USD`,
+`USD/shares`, `shares`) as `NUMERIC`, or as canonical strings on SQLite, so there is no
+float rounding. Display formatting happens only at the edge.
+
+**D5. Decimal calculator; the LLM never does arithmetic.** Expressions are parsed with
+`ast` and evaluated over an allow-list of node types with `Decimal` at 34-digit precision,
+so `0.1 + 0.2 == 0.3`, division by zero is a typed error, and code execution is impossible.
+Every calculation records its expression, inputs with citations, and steps, and the verifier
+re-runs it.
+
+## Retrieval
+
+**D6. Section-aware chunking with linearized tables and contextual headers.** Chunks never
+cross 10-K Items. Tables are linearized as `Label | header: value | …`, so a value stays
+attached to its fiscal-year column after chunking. A header ("Acme (ACME) 10-K FY2024 —
+Risk Factors") is embedded and indexed with the chunk but stored separately, so quotes
+contain only filing text. Default size is 350 tokens with 50 overlap: big enough for a
+statement table, small enough for precise citations and a 512-token encoder.
+
+**D7. BM25 plus dense, fused with RRF.** Financial questions mix exact tokens (tickers,
+"10-K", line-item names, figures like "60,922") that BM25 handles well with paraphrase
+("top line", "profitability") that embeddings handle well. RRF is rank-based, so BM25's
+unbounded scores and cosine similarities need no calibration (k=60, Cormack et al. 2009).
+
+**D8. Cross-encoder reranking is optional and its cost is measured.** On this CPU,
+reranking 40 candidates with `ms-marco-MiniLM-L-6-v2` costs about 0.8–1.3 s P50, versus
+about 15–20 ms for hybrid retrieval without it. The agent applies metadata filters first, so
+far fewer candidates are reranked. The latency/quality trade-off is reported, not assumed.
+
+**D9. Metadata filters are inferred from the question.** Ticker and fiscal-year filters
+reduce cross-company contamination. For metric questions the year filter includes t+1,
+because a FY-t figure is re-reported (possibly restated) as a comparative in the next 10-K.
+That fix came out of the retrieval benchmark.
+
+**D10. In-memory BM25, pgvector for dense.** A few thousand chunks per company fit easily in
+memory. PostgreSQL full-text search (`ts_rank`) is not BM25. At larger scale the path is
+OpenSearch, or a BM25 extension (ParadeDB `pg_search`), behind the same `Retriever` interface.
+
+## Agent
+
+**D11. LangGraph state machine with explicit budgets.** Nodes: understand → plan → execute ⇄
+reflect → compose → verify → finalize. The loop is bounded by max steps, max tool calls,
+wall-clock deadline, and per-query USD budget; skipped steps are reported as "unavailable".
+LangGraph gives typed state, conditional edges, and a recursion limit. The graph is small
+enough to read in one file.
+
+**D12. A deterministic core, with the LLM optional.** The rule-based NLU, planner, and
+composer answer the supported question types with no model at all, which is how the full
+test suite and CI run with no keys. When Claude is configured, it proposes plans and writes
+answers. Its plans are validated against the tool registry and its claims go through the
+same verifier, and any LLM failure falls back to the deterministic path.
+
+**D13. Plan isolation against prompt injection.** Tool calls are derived from the user's
+question only. Retrieved text can never add a tool call. Documents are scanned at ingestion
+(`injection_flags`), neutralized and wrapped in `<untrusted_document>` before any LLM sees
+them, never quoted as answers when flagged, and every number in the answer must trace to a
+fact, a calculation, or the cited text.
+
+**D14. SQL is defended in three layers.** (1) sqlglot AST validation: one statement,
+SELECT/CTE only, allow-listed `v_*` views, no dangerous functions, row cap. (2) Bound
+parameters. (3) A read-only engine: on PostgreSQL every transaction is `READ ONLY` with a
+`statement_timeout` and `SET LOCAL ROLE finintel_reader`, a role that can only SELECT the
+views; on SQLite, `mode=ro` plus `query_only`.
+
+**D15. Verify, then remove or abstain.** Unsupported claims are removed (or only reported
+when verification is disabled for ablations). An answer with no surviving claim becomes an
+abstention, so it's better to say "insufficient evidence" than to ship an uncited number.
+
+## Platform
+
+**D16. PostgreSQL + pgvector in production, SQLite as a fallback.** One SQLAlchemy Core
+schema with dialect-specific `TypeDecorator`s (`vector(n)` vs float32 bytes, `NUMERIC` vs
+string). SQLite makes `pip install && python -m finintel demo` work anywhere. PGlite
+(Postgres 17 + pgvector compiled to WASM) runs the Postgres integration tests on machines
+without Docker.
+
+**D17. PgBouncer-compatible settings.** `db_prepared_statements=false`, `db_null_pool=true`
+and `db_insert_batch_size` exist because transaction-pooling proxies (and PGlite, a single
+shared session) break server-side prepared statements and long-lived pooled connections.
+
+**D18. OpenTelemetry instead of a vendor SDK.** Spans wrap HTTP requests, agent nodes,
+tools, and retrieval. The OTLP exporter targets Jaeger locally, or Langfuse's
+`/api/public/otel` endpoint when its keys are set. Logs are JSON with `request_id` and
+`trace_id` for correlation.
+
+**D19. Paid models are opt-in, with hard limits.** `FININTEL_ALLOW_PAID_APIS` must be true.
+Each call's worst-case cost (prompt estimate + `max_tokens`) is checked against the
+per-query and process budgets before it is sent. Claude calls use JSON-schema structured
+outputs, an explicit `effort`, and the server-side refusal fallback.
+
+**D20. Redis only where shared state is needed.** The response cache and rate-limit counters
+must be shared across API replicas. Single-process development uses in-memory backends.

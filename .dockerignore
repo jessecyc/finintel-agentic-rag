@@ -1,0 +1,9 @@
+.venv
+.git
+.pglite
+data
+results
+tests
+**/__pycache__
+.env
+*.db

@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+build/
+dist/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Data: downloaded filings, caches, local databases and model weights are never committed
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Local PostgreSQL-in-WASM test server (npm install output)
+.pglite/
+
+# FinanceBench is downloaded by scripts/download_financebench.py (license: see docs/evaluation-report.md)
+evaluations/external/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Private working notes (kept locally, not published)
+CONVERSATION_RECORD.md
