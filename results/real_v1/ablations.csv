@@ -1,0 +1,8 @@
+config,vs,n,accuracy,baseline_accuracy,delta,delta_ci_low,delta_ci_high,unsupported_claim_rate
+F-no_sql_tools,F_agent,94,0.266,0.9787,-0.7128,-0.7979,-0.617,0.0
+F-no_calculator,F_agent,94,0.5745,0.9787,-0.4043,-0.5,-0.3085,0.0282
+F-no_verification,F_agent,94,0.9787,0.9787,0.0,0.0,0.0,0.0
+F-dense_retrieval,F_agent,94,0.9787,0.9787,0.0,0.0,0.0,0.0
+F-no_rerank,F_agent,94,0.9787,0.9787,0.0,0.0,0.0,0.0
+F-no_sql_no_rerank,F_agent,94,0.2872,0.9787,-0.6915,-0.7872,-0.5957,0.0
+E_rag_hybrid_rerank,F_agent,94,0.1809,0.9787,-0.7979,-0.8723,-0.7128,0.0649

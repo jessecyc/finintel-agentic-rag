@@ -19,15 +19,17 @@ from __future__ import annotations
 
 import contextlib
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
 from finintel.agent.schemas import CalculationItem, Citation, Claim
 from finintel.financial.calculator import evaluate
-from finintel.processing.text import SCALE_WORDS, extract_numbers, normalize_whitespace
+from finintel.processing.text import SCALE_WORDS, extract_numbers, lexical_tokens, normalize_whitespace
 from finintel.storage.repository import Repository
 
 _PCT_ABS_TOL = Decimal("0.051")  # percentage points
+_PARAPHRASE_MIN_COVERAGE = 0.6
 _REL_TOL = Decimal("0.006")  # displayed amounts are rounded to 3-4 significant digits
 _FY_LABEL = re.compile(
     r"\b(?:FY|Q[1-4])\s?\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|\[\d+\]|\b\d{1,2}-[KQ](?:/A)?\b|\b(?:Item|Note|Part)\s+\d+[A-C]?\b",
@@ -72,7 +74,10 @@ class VerificationReport:
         }
 
 
-def _claim_numbers(text: str) -> list[tuple[Decimal, str | None]]:
+def _claim_numbers(text: str, formulas: Iterable[str] = ()) -> list[tuple[Decimal, str | None]]:
+    """Figures asserted by a claim. A formula it repeats ("current / prior - 1") asserts none."""
+    for formula in formulas:
+        text = text.replace(formula, " ")
     cleaned = _FY_LABEL.sub(" ", text)
     # Quoted filing text inside a claim is checked by quote support, not number support.
     cleaned = re.sub(r"“[^”]*”|\"[^\"]*\"", " ", cleaned)
@@ -144,7 +149,10 @@ class Verifier:
         chunk_texts: dict[str, str],
         *,
         enabled: bool = True,
+        tool_values: dict[str, list[Decimal]] | None = None,
     ) -> tuple[list[Claim], VerificationReport]:
+        """``tool_values``: figures a deterministic tool computed about a cited source, by citation id
+        (e.g. how many risk-factor passages were added), which the source text itself cannot contain."""
         report = VerificationReport(enabled=enabled)
         by_id = {c.id: c for c in citations}
         calcs = {c.citation_id: c for c in calculations}
@@ -182,7 +190,7 @@ class Verifier:
             missing = [cid for cid in claim.citation_ids if cid not in by_id]
             if missing:
                 problems.append(f"unknown citation ids {missing}")
-            numbers = _claim_numbers(claim.text)
+            numbers = _claim_numbers(claim.text, [calcs[c].expression for c in claim.citation_ids if c in calcs])
             if numbers:
                 report.numeric_claims += 1
             if claim.kind in ("fact", "calculation", "document") and not claim.citation_ids:
@@ -190,6 +198,7 @@ class Verifier:
             evidence: list[tuple[Decimal, str]] = []
             for cid in claim.citation_ids:
                 cit = by_id.get(cid)
+                evidence += [(v, "abs") for v in (tool_values or {}).get(cid, [])]
                 evidence += _evidence_values(cit, calcs.get(cid), chunk_texts.get(cid) or (cit.quote if cit else None))
                 if cit is not None and cit.kind == "calculation" and cid in calcs:
                     for icid in calcs[cid].input_citations:
@@ -204,7 +213,14 @@ class Verifier:
                     # A verbatim claim must match its source exactly; compare the text as stated.
                     quoted.append(claim.text)
                 elif not quoted and not numbers:
-                    quoted = [claim.text]
+                    # Paraphrase (typically LLM-written): require most content words in the source.
+                    words = set(lexical_tokens(claim.text))
+                    sources = " ".join(
+                        chunk_texts.get(cid) or (by_id[cid].quote if cid in by_id else "") or "" for cid in claim.citation_ids
+                    )
+                    coverage = len(words & set(lexical_tokens(sources))) / len(words) if words else 1.0
+                    if coverage < _PARAPHRASE_MIN_COVERAGE:
+                        problems.append(f"only {coverage:.0%} of the claim's words appear in the cited source")
                 for q in quoted:
                     srcs = [chunk_texts.get(cid) or (by_id[cid].quote if cid in by_id else "") for cid in claim.citation_ids]
                     if not any(_norm(q.rstrip("…")) in _norm(s or "") for s in srcs):

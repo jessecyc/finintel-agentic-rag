@@ -118,7 +118,7 @@ def ask(
 
 
 @app.command()
-def search(query: str, mode: str = "hybrid_rerank", k: int = 5) -> None:
+def search(query: str, mode: str = "hybrid", k: int = 5) -> None:
     """Run retrieval only and print the ranked chunks with stage scores."""
     from finintel.runtime import build_runtime
 
@@ -127,10 +127,19 @@ def search(query: str, mode: str = "hybrid_rerank", k: int = 5) -> None:
     typer.echo(json.dumps(res.to_dict(max_chars=300), indent=2, default=str))
 
 
+def _dataset_path(variant: str) -> Path:
+    return Path(f"evaluations/datasets/finintel_qa_{variant}.jsonl")
+
+
 @app.command("build-dataset")
 def build_dataset(
-    out: Annotated[Path, typer.Option(help="Output JSONL")] = Path("evaluations/datasets/finintel_qa.jsonl"),
-    seed: int = 7,
+    out: Annotated[
+        Path | None, typer.Option(help="Output JSONL (default: evaluations/datasets/finintel_qa_<variant>.jsonl)")
+    ] = None,
+    variant: Annotated[
+        str, typer.Option(help="dev (used while developing) | holdout (other wording, periods, pairings)")
+    ] = "dev",
+    seed: Annotated[int | None, typer.Option(help="Override the variant's seed")] = None,
     max_per_category: int = 12,
 ) -> None:
     """Generate the FinIntel-QA set from XBRL ground truth in the current database."""
@@ -139,7 +148,8 @@ def build_dataset(
     from finintel.runtime import open_database
 
     _, repo = open_database(_settings())
-    items = DatasetBuilder(repo, FactsService(repo), seed).build(max_per_category)
+    out = out or _dataset_path(variant)
+    items = DatasetBuilder(repo, FactsService(repo), seed, variant).build(max_per_category)
     save_dataset(items, out)
     counts: dict[str, int] = {}
     for i in items:
@@ -147,12 +157,19 @@ def build_dataset(
     typer.echo(json.dumps({"path": str(out), "n": len(items), "by_category": counts}, indent=2))
 
 
-LLM_CONFIGS = ["A_direct_llm", "E_rag_hybrid_rerank", "F_agent", "F-no_verification"]
+LLM_CONFIGS = ["A_direct_llm", "D_rag_hybrid", "F_agent", "F-no_verification"]
+
+
+def _replay(llm, settings, name: str):  # type: ignore[no-untyped-def]
+    """Record/replay Claude responses per run so paired ablations share the same model output."""
+    from finintel.llm.providers import ReplayLLM
+
+    return ReplayLLM(llm, settings.data_dir / "llm_replay" / name, settings.llm_effort) if llm is not None else None
 
 
 @app.command()
 def evaluate(
-    dataset: Annotated[Path, typer.Option(help="Dataset JSONL")] = Path("evaluations/datasets/finintel_qa.jsonl"),
+    dataset: Annotated[Path, typer.Option(help="Dataset JSONL")] = Path("evaluations/datasets/finintel_qa_dev.jsonl"),
     out: Annotated[Path | None, typer.Option(help="Output directory")] = None,
     run_name: Annotated[str, typer.Option(help="Name for this run")] = "latest",
     ablations: Annotated[bool, typer.Option(help="Include ablation configurations")] = True,
@@ -169,9 +186,10 @@ def evaluate(
 
     s = _settings()
     rt = build_runtime(s)
+    rt.llm = _replay(rt.llm, s, run_name)
     items = load_dataset(dataset)
     if limit:
-        items = stratified_sample(items, limit)
+        items = stratified_sample(items, limit, seed=2)
     if financebench is not None:
         companies = {c["ticker"]: c["name"] for c in rt.repo.list_companies()}
         items += load_financebench(financebench, companies)
@@ -274,7 +292,8 @@ def llm_check() -> None:
 
 @app.command("real-run")
 def real_run(
-    run_name: Annotated[str, typer.Option(help="Results directory name")] = "real_v1",
+    run_name: Annotated[str, typer.Option(help="Results directory name")] = "real_dev",
+    variant: Annotated[str, typer.Option(help="Question set: dev | holdout")] = "dev",
     llm: Annotated[bool, typer.Option(help="Also run the paid Claude configurations (capped)")] = True,
     llm_questions: Annotated[int, typer.Option(help="Max questions for the Claude run (stratified)")] = 30,
     skip_ingest: Annotated[bool, typer.Option(help="Reuse the already-ingested database")] = False,
@@ -305,8 +324,8 @@ def real_run(
             typer.echo(f"  {len(stats.errors)} error(s): {json.dumps(stats.errors[:5], default=str)}")
     typer.echo("[2/5] building FinIntel-QA from XBRL ground truth ...")
     rt = build_runtime(s, use_configured_llm=False)
-    ds_path = Path("evaluations/datasets/finintel_qa.jsonl" if fixtures is None else "evaluations/datasets/fixtures_qa.jsonl")
-    save_dataset(DatasetBuilder(rt.repo, rt.facts).build(), ds_path)
+    ds_path = _dataset_path(variant) if fixtures is None else Path("evaluations/datasets/fixtures_qa.jsonl")
+    save_dataset(DatasetBuilder(rt.repo, rt.facts, variant=variant).build(), ds_path)
     items = load_dataset(ds_path)
     typer.echo(f"  {len(items)} questions")
     typer.echo("[3/5] deterministic evaluation (configs A-F + ablations) ...")
@@ -317,7 +336,8 @@ def real_run(
         run_name=run_name,
         llm=None,
         dataset_path=ds_path,
-        note="Real SEC filings; deterministic mode (no LLM); local CPU models.",
+        note=f"{'Real SEC filings' if fixtures is None else 'Synthetic corpus'}; {variant} questions; "
+        "deterministic mode (no LLM); local CPU models.",
     )
     if llm:
         key = s.anthropic_api_key.get_secret_value() if s.anthropic_api_key else ""
@@ -328,9 +348,10 @@ def real_run(
             ledger = SpendLedger(ls.max_cost_usd_total, path=ls.data_dir / "llm_spend.json")
             remaining = ls.max_cost_usd_total - ledger.spent_usd
             # Pilot on 3 questions to measure real cost per question, then size the sample to the budget.
-            client = get_llm(ls)
+            client = _replay(get_llm(ls), ls, f"{run_name}_llm")
             rt_llm = build_runtime(ls, llm=client)
-            pilot = stratified_sample(items, 3, seed=1)
+            # Nested samples (same seed): the pilot's answers are replayed in the full run, not bought twice.
+            pilot = stratified_sample(items, 3, seed=2)
             before = SpendLedger(ls.max_cost_usd_total, path=ls.data_dir / "llm_spend.json").spent_usd
             run_evaluation(
                 rt_llm,
@@ -346,7 +367,7 @@ def real_run(
             spent_pilot = SpendLedger(ls.max_cost_usd_total, path=ls.data_dir / "llm_spend.json").spent_usd - before
             per_q = max(spent_pilot / 3, 1e-6)
             remaining = ls.max_cost_usd_total - (before + spent_pilot)
-            n = int(min(llm_questions, 0.8 * remaining / per_q))
+            n = int(min(llm_questions, 3 + 0.8 * remaining / per_q))
             typer.echo(
                 f"[4/5] Claude run: pilot ${spent_pilot:.4f} (${per_q:.4f}/question); ${remaining:.2f} left -> {n} questions"
             )
@@ -361,7 +382,7 @@ def real_run(
                     dataset_path=ds_path,
                     config_names=LLM_CONFIGS,
                     include_retrieval=False,
-                    note=f"Real SEC filings; Claude {ls.llm_model} (effort {ls.llm_effort}); "
+                    note=f"Real SEC filings; {variant} questions; Claude {ls.llm_model} (effort {ls.llm_effort}); "
                     f"{n}-question stratified sample; spend capped at ${ls.max_cost_usd_total:.2f}.",
                 )
     if benchmark:

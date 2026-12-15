@@ -85,7 +85,7 @@ sequenceDiagram
     loop execute ⇄ reflect (bounded by steps / tool calls / time / cost)
       G->>T: get_financial_metric (bound params)
       T->>DB: SELECT ... financial_facts
-      G->>T: search_documents (hybrid + rerank, filters)
+      G->>T: search_documents (hybrid RRF, filters)
       T->>DB: BM25 index · pgvector <=>
       G->>G: reflect: missing facts → document fallback; inputs ready → calculate
       G->>T: calculate(expression, variables, citations)
@@ -128,7 +128,7 @@ flowchart LR
   NLU --> FL[inferred filters: ticker, fiscal year t and t+1 for metrics]
   RW & FL --> B[BM25 top-40] & D[dense top-40]
   B & D --> F[RRF k=60]
-  F --> X[cross-encoder rerank]
+  F -. optional .-> X[cross-encoder rerank]
   X --> DD[near-duplicate removal<br/>5-gram Jaccard ≥ 0.85]
   DD --> K[top-k with per-stage scores & ranks]
 ```

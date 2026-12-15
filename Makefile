@@ -26,7 +26,7 @@ doctor: ## Check .env, database, models (prints yes/no only)
 	$(RUN) doctor
 
 real-run: ## Real SEC data: ingest -> dataset -> evaluation -> capped Claude run -> benchmarks
-	$(RUN) real-run --run-name real_v1
+	$(RUN) real-run --variant dev --run-name real_dev
 
 lint: ## Ruff lint + format check + mypy
 	$(BIN)/ruff check src tests scripts benchmarks
@@ -71,10 +71,11 @@ down:
 	docker compose down
 
 dataset: ## Build FinIntel-QA from XBRL ground truth in the current database
-	$(RUN) build-dataset --out evaluations/datasets/finintel_qa.jsonl
+	$(RUN) build-dataset --variant dev
+	$(RUN) build-dataset --variant holdout
 
 evaluate: ## Run systems A-F, ablations, retrieval + verifier benchmarks on FinIntel-QA
-	$(RUN) evaluate --dataset evaluations/datasets/finintel_qa.jsonl --run-name latest
+	$(RUN) evaluate --dataset evaluations/datasets/finintel_qa_dev.jsonl --run-name latest
 
 evaluate-fixtures: ## Harness smoke test on the synthetic corpus
 	FININTEL_DATABASE_URL=sqlite:///data/demo/demo.db FININTEL_DATA_DIR=data/demo FININTEL_EMBEDDING_PROVIDER=hash \

@@ -106,7 +106,14 @@ _YEAR_IN = re.compile(r"(20[0-3]\d)")
 
 
 def _norm_label(s: str) -> str:
-    return re.sub(r"[^a-z& ]", "", s.lower().replace("’", "'")).strip()
+    """Row label without footnote marks and abbreviations: "Total net revenue (1)", "R&D" in "(R&D)"."""
+    s = re.sub(r"\((?!loss)[^)]*\)", " ", s.lower().replace("’", "'"))
+    return " ".join(re.sub(r"[^a-z& ]", "", s).split())
+
+
+def _label_matches(label: str, labels: set[str]) -> bool:
+    norm = _norm_label(label)
+    return norm in labels or norm.removeprefix("total ") in labels
 
 
 def _scale_of(text: str) -> Decimal:
@@ -116,52 +123,119 @@ def _scale_of(text: str) -> Decimal:
     return {"millions": Decimal(10) ** 6, "thousands": Decimal(10) ** 3, "billions": Decimal(10) ** 9}[m.group(1).lower()]
 
 
-class ExtractiveReader:
-    """Find a reported value for (metric, fiscal_year) in retrieved chunks."""
+# Column headers that are not the requested fiscal-year value.
+_PARTIAL_PERIOD = re.compile(
+    r"\b(three|six|nine|3|6|9)[\s-]+months?\b|\bquarters?\b|\bq[1-4]\b|year[\s-]to[\s-]date|\bytd\b", re.I
+)
+_NON_VALUE_COLUMN = re.compile(r"change|percent|% of|as a percentage|variance", re.I)
+_STATEMENT_LABELS = {_norm_label(lbl) for m in BASE_METRICS.values() for lbl in m.table_labels}
+_MIN_USD_VALUE = Decimal(10) ** 5  # unscaled fragments such as "1.0" are never company-level amounts
 
-    def read(self, chunks: list[ScoredChunk], metric: str, fiscal_year: int) -> ExtractedValue | None:
+
+_PLAIN_LEAD = {
+    "total",
+    "our",
+    "the",
+    "net",
+    "consolidated",
+    "in",
+    "fiscal",
+    "overall",
+    "company",
+    "and",
+    "this",
+    "for",
+    "while",
+    "although",
+}
+
+
+def _is_segment_mention(sentence: str, start: int) -> bool:
+    """Whether the metric phrase at ``start`` is qualified by a segment or product name.
+
+    "Data Center net revenue of $16.6 billion" and "Microsoft Cloud gross margin" are not the
+    company's revenue or gross margin.
+    """
+    words = re.findall(r"[\w&’'.-]+", sentence[:start])[-4:]
+    while words and words[-1].lower() in _PLAIN_LEAD:
+        words.pop()
+    return bool(words) and words[-1][:1].isupper() and not re.search(r"[’']s$|\.$", words[-1])
+
+
+class ExtractiveReader:
+    """Find a reported value for (metric, fiscal_year, fiscal_period) in retrieved chunks.
+
+    Annual questions only read annual columns ("Three Months Ended June 28, 2025" is not FY2025)
+    and skip 10-Q chunks; quarterly questions read the matching 10-Q. Among candidate tables,
+    those that look like a full financial statement (many statement line items) win over segment
+    or note tables that repeat a label such as "Total revenues".
+    """
+
+    def read(self, chunks: list[ScoredChunk], metric: str, fiscal_year: int, fiscal_period: str = "FY") -> ExtractedValue | None:
         cands: list[ExtractedValue] = []
         for rank, sc in enumerate(chunks):
+            form = (sc.chunk.form or "").removesuffix("/A")
+            if fiscal_period == "FY":
+                if form == "10-Q":
+                    continue
+            elif not (form == "10-Q" and sc.chunk.fiscal_period == fiscal_period and sc.chunk.fiscal_year == fiscal_year):
+                continue
             rank_bonus = 0.02 * (len(chunks) - rank) / max(len(chunks), 1)
             if metric in BASE_METRICS:
-                cands += self._from_table(sc, metric, fiscal_year, rank_bonus)
-                cands += self._from_prose_amount(sc, metric, fiscal_year, rank_bonus)
-            elif metric in DERIVED_METRICS or metric.endswith("_growth"):
+                cands += self._from_table(sc, metric, fiscal_year, rank_bonus, fiscal_period)
+                if fiscal_period == "FY":
+                    cands += self._from_prose_amount(sc, metric, fiscal_year, rank_bonus)
+            elif fiscal_period == "FY" and (metric in DERIVED_METRICS or metric.endswith("_growth")):
                 cands += self._from_prose_percent(sc, metric, fiscal_year, rank_bonus)
         if not cands:
             return None
         return max(cands, key=lambda c: c.confidence)
 
-    def _from_table(self, sc: ScoredChunk, metric: str, fy: int, bonus: float) -> list[ExtractedValue]:
+    @staticmethod
+    def _statement_likeness(text: str) -> float:
+        labels = {_norm_label(line.split("|")[0]) for line in text.split("\n") if "|" in line}
+        return 0.04 * min(len(labels & _STATEMENT_LABELS), 6)
+
+    def _from_table(self, sc: ScoredChunk, metric: str, fy: int, bonus: float, fiscal_period: str = "FY") -> list[ExtractedValue]:
         mdef = BASE_METRICS[metric]
         labels = {_norm_label(lbl) for lbl in mdef.table_labels}
         scale = _scale_of(sc.chunk.text)
+        likeness = self._statement_likeness(sc.chunk.text)
         out: list[ExtractedValue] = []
         for line in sc.chunk.text.split("\n"):
             if "|" not in line:
                 continue
             label, *cells = [p.strip() for p in line.split("|")]
-            if _norm_label(label) not in labels:
+            if not _label_matches(label, labels):
                 continue
+            parsed: list[tuple[str, Decimal]] = []
             for cell in cells:
                 if ":" not in cell:
                     continue
                 header, raw = cell.rsplit(":", 1)
-                years = _YEAR_IN.findall(header)
-                if str(fy) not in years:
-                    continue
-                if "%" in raw or "change" in header.lower():
+                if "%" in raw or _NON_VALUE_COLUMN.search(header):
                     continue
                 num = parse_number(raw)
-                if num is None:
-                    continue
+                if num is not None:
+                    parsed.append((header, num))
+            if fiscal_period == "FY":
+                picks = [(h, n) for h, n in parsed if str(fy) in _YEAR_IN.findall(h) and not _PARTIAL_PERIOD.search(h)]
+            else:
+                # In a 10-Q the first three-month column is the current quarter.
+                quarter = [(h, n) for h, n in parsed if re.search(r"three months|quarter", h, re.I)] or parsed[:1]
+                picks = quarter[:1]
+            for _header, num in picks:
                 if mdef.unit == "USD":
                     # Cash-flow statements show outflows (capex) in parentheses: report magnitude.
                     value = abs(num) * scale if metric == "capex" else num * scale
+                    if abs(value) < _MIN_USD_VALUE:
+                        continue
                 else:
                     value = num
                 exact_label = 0.1 if _norm_label(label) == _norm_label(mdef.table_labels[0]) else 0.0
-                out.append(ExtractedValue(metric, fy, value, mdef.unit, sc, line[:300], "table", 0.8 + exact_label + bonus))
+                out.append(
+                    ExtractedValue(metric, fy, value, mdef.unit, sc, line[:300], "table", 0.75 + exact_label + likeness + bonus)
+                )
         return out
 
     def _sentences(self, text: str) -> list[str]:
@@ -184,12 +258,34 @@ class ExtractiveReader:
                 m = re.search(re.escape(syn) + r"[^.$]{0,60}?\$\s?([\d,]+(?:\.\d+)?)\s*(billion|million|thousand)?", low)
                 if m:
                     num = parse_number(m.group(1))
-                    if num is None:
+                    if num is None or _is_segment_mention(sent, m.start()):
                         continue
                     scale = SCALE_WORDS.get(m.group(2) or "", Decimal(1))
                     conf = 0.6 + (0.1 if str(fy) in sent else 0.0) + bonus
+                    if num * scale < _MIN_USD_VALUE:
+                        continue
                     out.append(ExtractedValue(metric, fy, num * scale, "USD", sc, sent[:300], "prose", conf))
                     break
+        return out
+
+    def _from_table_percent(self, sc: ScoredChunk, metric: str, fy: int, labels: set[str], bonus: float) -> list[ExtractedValue]:
+        """Stated ratios such as ``Gross margin | 2026: 53% | 2025: 55%``, read from the column of ``fy``."""
+        out: list[ExtractedValue] = []
+        for line in sc.chunk.text.split("\n"):
+            if "|" not in line:
+                continue
+            label, *cells = [p.strip() for p in line.split("|")]
+            if not _label_matches(label, labels):
+                continue
+            for cell in cells:
+                header, _, raw = cell.rpartition(":")
+                if not raw.strip().endswith("%") or str(fy) not in _YEAR_IN.findall(header):
+                    continue
+                if _PARTIAL_PERIOD.search(header) or re.search(r"change", header, re.I):
+                    continue
+                num = parse_number(raw.strip().rstrip("%"))
+                if num is not None:
+                    out.append(ExtractedValue(metric, fy, num / 100, "ratio", sc, line[:300], "table", 0.7 + bonus))
         return out
 
     def _from_prose_percent(self, sc: ScoredChunk, metric: str, fy: int, bonus: float) -> list[ExtractedValue]:
@@ -201,9 +297,11 @@ class ExtractiveReader:
         else:
             return []
         out: list[ExtractedValue] = []
+        if not metric.endswith("_growth"):
+            out += self._from_table_percent(sc, metric, fy, {_norm_label(x) for x in syns}, bonus)
         for sent in self._sentences(sc.chunk.text):
             low = sent.lower()
-            if not any(s in low for s in syns):
+            if "|" in sent or not any(s in low for s in syns):
                 continue
             if not (str(fy) in sent or sc.chunk.fiscal_year == fy):
                 continue
@@ -222,7 +320,7 @@ class ExtractiveReader:
                         break
                 else:
                     m = re.search(re.escape(syn) + r"[^.%]{0,40}?(\d+(?:\.\d+)?)\s?%", low)
-                    if m:
+                    if m and not _is_segment_mention(sent, m.start()):
                         out.append(
                             ExtractedValue(metric, fy, Decimal(m.group(1)) / 100, "ratio", sc, sent[:300], "prose", 0.6 + bonus)
                         )

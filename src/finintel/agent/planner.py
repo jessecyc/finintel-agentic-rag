@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from finintel.analysis import ExtractedValue
 from finintel.financial.facts_service import DerivedValue, FactsService, MetricValue
-from finintel.financial.metrics import BASE_METRICS, DERIVED_METRICS, metric_label
+from finintel.financial.metrics import BASE_METRICS, DERIVED_METRICS, metric_label, normalize_metric_key
 from finintel.nlu import QueryAnalysis
 from finintel.retrieval.base import ScoredChunk
 
@@ -28,7 +28,9 @@ class AgentOptions:
     use_sql_tools: bool = True
     use_calculator: bool = True
     verify_citations: bool = True
-    retrieval_mode: str = "hybrid_rerank"
+    # Hybrid without reranking: on the real-filing benchmark the cross-encoder was ~100x slower and
+    # did not improve retrieval (see docs/evaluation-report.md).
+    retrieval_mode: str = "hybrid"
     use_llm: bool = True  # only has an effect when an LLM provider is configured
     supporting_search: bool = True
 
@@ -310,11 +312,70 @@ class LLMPlan(BaseModel):
 
 
 PLANNER_SYSTEM = (
-    "You are the planning component of a financial analysis agent over SEC filings. "
-    "Decompose the user's question into tool calls. Use structured tools for numbers and "
-    "never compute arithmetic yourself; the calculator runs after data is fetched. "
-    "Only use the tools listed. Return at most 12 steps."
+    "You are the planning component of a financial analysis agent over SEC filings. Decompose the user's question "
+    "into tool calls. Rules: "
+    "(1) For every company figure call get_financial_metric with the tickers, base_metrics and fetch_years from "
+    "resolved_scope, and set fiscal_period exactly as given in resolved_scope.periods (FY or Q1-Q4). "
+    "(2) Margins, free cash flow and growth are computed automatically from those base metrics: fetch them and do "
+    "not plan calculate steps. "
+    "(3) Changes in risk disclosures: compare_risk_factors with both fiscal years. "
+    "(4) Conflicting, restated or revised figures: detect_fact_conflicts. "
+    "(5) read_metric_from_documents only as a fallback when structured data may be missing. "
+    "(6) search_documents for narrative questions or supporting context. "
+    "args_json must match the tool's args schema exactly; omit optional arguments you do not need. "
+    "Only use the listed tools. Return at most 12 steps."
 )
+
+
+def _compact_args(schema: dict) -> dict:
+    """Argument names, types, enums and descriptions from a JSON schema (prompt-sized)."""
+    defs = schema.get("$defs", {})
+    out: dict[str, Any] = {}
+    required = set(schema.get("required", []))
+    for name, spec in schema.get("properties", {}).items():
+        if name == "mode":  # retrieval mode is fixed by the configuration being run
+            continue
+        spec = defs.get(spec["$ref"].split("/")[-1], spec) if "$ref" in spec else spec
+        kinds = [o.get("type") for o in spec.get("anyOf", []) if o.get("type") != "null"] or [spec.get("type", "string")]
+        info: dict[str, Any] = {"type": "|".join(k for k in kinds if k)}
+        enum = spec.get("enum") or next((o.get("enum") for o in spec.get("anyOf", []) if o.get("enum")), None)
+        if enum:
+            info["enum"] = enum
+        if spec.get("description"):
+            info["description"] = spec["description"]
+        if name in required:
+            info["required"] = True
+        out[name] = info
+    return out
+
+
+def clean_plan_args(tool: str, args: dict) -> dict:
+    """Tolerate harmless variations in model-written arguments before strict validation."""
+    cleaned = {k: v for k, v in args.items() if v is not None and k != "mode"}
+    if tool == "get_financial_metric" and "fiscal_year" in cleaned and "fiscal_years" not in cleaned:
+        fy = cleaned.pop("fiscal_year")
+        cleaned["fiscal_years"] = fy if isinstance(fy, list) else [fy]
+    if "metric" in cleaned and isinstance(cleaned["metric"], str):
+        cleaned["metric"] = normalize_metric_key(cleaned["metric"]) or cleaned["metric"]
+    return cleaned
+
+
+def covers(proposed: PlannedStep, required: PlannedStep) -> bool:
+    """Whether an LLM-proposed step already provides what a required deterministic step provides."""
+    if proposed.tool != required.tool:
+        return False
+    p, r = proposed.args, required.args
+    if str(p.get("ticker", "")).upper() != str(r.get("ticker", "")).upper():
+        return required.tool == "search_documents" and bool(set(p.get("tickers") or []) & set(r.get("tickers") or []))
+    if required.tool == "get_financial_metric":
+        return (
+            p.get("metric") == r.get("metric")
+            and set(r.get("fiscal_years") or []) <= set(p.get("fiscal_years") or [])
+            and p.get("fiscal_period", "FY") == r.get("fiscal_period", "FY")
+        )
+    if required.tool == "compare_risk_factors":
+        return (p.get("fiscal_year_old"), p.get("fiscal_year_new")) == (r.get("fiscal_year_old"), r.get("fiscal_year_new"))
+    return True
 
 
 def llm_plan(
@@ -331,8 +392,12 @@ def llm_plan(
                 "base_metrics": scope.base_metrics,
                 "derived_metrics": scope.derived_metrics,
                 "growth_metrics": scope.growth_metrics,
+                "periods": scope.periods,
             },
-            "tools": [{"name": t["name"], "description": t["description"]} for t in tool_catalog],
+            "tools": [
+                {"name": t["name"], "description": t["description"], "args": _compact_args(t["args_schema"])}
+                for t in tool_catalog
+            ],
         },
         default=str,
     )
@@ -344,5 +409,5 @@ def llm_plan(
         except json.JSONDecodeError:
             continue
         if isinstance(args, dict):
-            steps.append(PlannedStep(s.tool, args, s.purpose))
+            steps.append(PlannedStep(s.tool, clean_plan_args(s.tool, args), s.purpose))
     return steps, usage

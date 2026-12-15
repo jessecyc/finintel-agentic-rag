@@ -334,6 +334,69 @@ class FactsService:
             series.missing_years = sorted(set(fiscal_years) - set(series.values))
         return series
 
+    def material_restatements(
+        self, ticker: str, metrics: list[str], *, min_rel_change: float = 0.001, min_usd_change: float = 1e6
+    ) -> tuple[list[dict], int]:
+        """Periods whose reported value changed materially between filings, newest first.
+
+        Rounding differences (e.g. $498.6M re-reported as $499M) are excluded and only counted:
+        a change is material when it is at least ``min_rel_change`` relative and, for USD values,
+        at least ``min_usd_change``. Year-to-date periods are ignored (they duplicate quarters).
+        """
+        concept_to_metric = {c: m for m in metrics if m in BASE_METRICS for c in BASE_METRICS[m].concepts}
+        periods = self.repo.restated_periods(ticker, list(concept_to_metric))
+        facts: dict[str, list[FactRecord]] = {}
+        out: list[dict] = []
+        trivial = 0
+        for p in periods:
+            concept = p["concept"]
+            if concept not in facts:
+                facts[concept] = self.repo.query_facts(
+                    ticker=ticker, concepts=[concept], period_kinds=("annual", "instant", "quarterly")
+                )
+            obs = sorted(
+                (
+                    f
+                    for f in facts[concept]
+                    if f.period_end == p["period_end"] and f.period_start == p["period_start"] and f.unit == p["unit"]
+                ),
+                key=lambda o: (o.filed_date, o.accession),
+            )
+            if len(obs) < 2:
+                continue
+            first, last = obs[0].value, obs[-1].value
+            change = abs(last - first)
+            rel = float(change / abs(first)) if first else float("inf")
+            if rel < min_rel_change or (p["unit"] == "USD" and float(change) < min_usd_change):
+                trivial += 1
+                continue
+            metric = concept_to_metric[concept]
+            out.append(
+                {
+                    "concept": concept,
+                    "metric": metric,
+                    "label": metric_label(metric),
+                    "unit": p["unit"],
+                    "fiscal_year": obs[0].fiscal_year,
+                    "fiscal_period": obs[0].fiscal_period,
+                    "period_start": str(p["period_start"]) if p["period_start"] else None,
+                    "period_end": str(p["period_end"]),
+                    "rel_change": round(float(last / first - 1), 6) if first else None,
+                    "observations": [
+                        {
+                            "fact_id": o.id,
+                            "value": str(o.value),
+                            "accession": o.accession,
+                            "form": o.form,
+                            "filed_date": str(o.filed_date),
+                        }
+                        for o in obs
+                    ],
+                }
+            )
+        out.sort(key=lambda c: (c["period_end"], abs(c["rel_change"] or 0)), reverse=True)
+        return out, trivial
+
     def compute_from_formula(
         self,
         ticker: str,

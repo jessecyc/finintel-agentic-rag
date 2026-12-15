@@ -18,7 +18,7 @@ The UI runs in-process if the API is unreachable.
 
 ```bash
 python -m finintel doctor      # confirms SEC_USER_AGENT / ANTHROPIC_API_KEY are set (yes/no only)
-python -m finintel real-run    # ingest -> dataset -> eval -> capped Claude run -> benchmarks -> results/real_v1*
+python -m finintel real-run    # ingest -> dataset -> eval -> capped Claude run -> benchmarks -> results/real_dev*   (--variant holdout for the held-out questions)
 ```
 
 Manual equivalent:
@@ -27,7 +27,7 @@ Manual equivalent:
 export SEC_USER_AGENT="Your Name your.email@domain.com"
 export FININTEL_EMBEDDING_PROVIDER=fastembed FININTEL_RERANKER_PROVIDER=cross_encoder
 python -m finintel ingest --tickers AAPL,MSFT,NVDA,AMD,INTC,QCOM,AVGO,TXN --years-back 3
-python -m finintel build-dataset && python -m finintel evaluate --run-name real_v1
+python -m finintel build-dataset && python -m finintel evaluate --run-name real_dev
 ```
 
 Responses are cached under `data/cache/sec`. Re-runs with `FININTEL_SEC_OFFLINE=true` are

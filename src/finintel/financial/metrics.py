@@ -301,3 +301,40 @@ def metric_label(key: str) -> str:
     if key.endswith("_growth"):
         return metric_label(key[: -len("_growth")]) + " growth"
     return key.replace("_", " ")
+
+
+_GROWTH_TOKENS = {"growth", "yoy", "increase", "decrease", "change", "rate", "percent", "percentage", "%", "year", "over"}
+_FILLER_TOKENS = {"total", "reported", "company", "companywide", "consolidated", "annual", "gaap", "fiscal", "the", "of", "in"}
+MARGIN_KEYS = {k for k, d in DERIVED_METRICS.items() if d.unit == "ratio"}
+
+
+def normalize_metric_key(label: str) -> str | None:
+    """Map a free-form metric name ("Total revenue", "YoY revenue growth") to a catalog key.
+
+    Returns None for names that are not a company-level catalog metric (e.g. "Data Center
+    revenue", a segment figure), so such values are never mistaken for the total.
+    """
+    import re
+
+    raw = label.strip()
+    key = raw.lower().replace(" ", "_")
+    if key in BASE_METRICS or key in DERIVED_METRICS:
+        return key
+    if key.endswith("_growth") and (
+        key.removesuffix("_growth") in BASE_METRICS or key.removesuffix("_growth") in DERIVED_METRICS
+    ):
+        return key
+    tokens = [t for t in re.sub(r"[^a-z0-9&% ]", " ", raw.lower()).split() if t not in _FILLER_TOKENS]
+    growth = any(t in {"growth", "yoy"} for t in tokens) or ("year" in tokens and "over" in tokens)
+    core = " ".join(t for t in tokens if not (growth and t in _GROWTH_TOKENS))
+    synonyms: dict[str, str] = {}
+    for k, d in DERIVED_METRICS.items():
+        synonyms.update({syn: k for syn in d.synonyms})
+    for k, m in BASE_METRICS.items():
+        synonyms.update({syn: k for syn in m.synonyms})
+    plain = " ".join(re.sub(r"[^a-z0-9&% ]", " ", raw.lower()).split())
+    no_expense = " ".join(t for t in core.split() if t not in {"expense", "expenses"})
+    found = synonyms.get(core) or synonyms.get(plain) or synonyms.get(no_expense)
+    if found is None:
+        return None
+    return f"{found}_growth" if growth else found

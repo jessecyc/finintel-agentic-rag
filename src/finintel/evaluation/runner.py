@@ -35,6 +35,7 @@ from finintel.evaluation.metrics import (
     percentile,
     recall_at_k,
     score_values,
+    values_stated,
 )
 from finintel.evaluation.systems import build_system
 from finintel.llm.providers import LLM
@@ -65,12 +66,12 @@ ABLATION_CONFIGS = [
     Config("F-no_calculator", "agent", "Agent without the calculator tool", AgentOptions(use_calculator=False)),
     Config("F-no_verification", "agent", "Agent without citation verification", AgentOptions(verify_citations=False)),
     Config("F-dense_retrieval", "agent", "Agent with dense-only retrieval (no hybrid)", AgentOptions(retrieval_mode="dense")),
-    Config("F-no_rerank", "agent", "Agent with hybrid retrieval but no reranking", AgentOptions(retrieval_mode="hybrid")),
+    Config("F-with_rerank", "agent", "Agent with cross-encoder reranking added", AgentOptions(retrieval_mode="hybrid_rerank")),
     Config(
-        "F-no_sql_no_rerank",
+        "F-no_sql_with_rerank",
         "agent",
-        "Agent without SQL tools and without reranking",
-        AgentOptions(use_sql_tools=False, retrieval_mode="hybrid"),
+        "Agent without SQL tools, with reranking",
+        AgentOptions(use_sql_tools=False, retrieval_mode="hybrid_rerank"),
     ),
 ]
 RETRIEVAL_MODES: list[tuple[str, str, dict]] = [
@@ -92,6 +93,12 @@ def _evidence_grades(runtime: Any, item: EvalItem, chunk_ids: list[str]) -> list
     return [relevance_grade(by_id[c], item.relevance) if c in by_id else 0 for c in chunk_ids]
 
 
+def _llm_failed(resp: AnswerResponse) -> bool:
+    """An LLM call failed (budget, refusal, bad output); the agent then used its rule-based path."""
+    failed = any(k in t.detail for t in resp.trace for k in ("llm_planner_error", "llm_composer_error"))
+    return failed or bool(resp.config.get("error"))
+
+
 def answer_row(config: Config, item: EvalItem, resp: AnswerResponse, runtime: Any) -> dict:
     ev_ids = [e["chunk_id"] for e in resp.evidence]
     grades = _evidence_grades(runtime, item, ev_ids) if item.relevance.get("type") in ("numeric", "section") else []
@@ -110,9 +117,12 @@ def answer_row(config: Config, item: EvalItem, resp: AnswerResponse, runtime: An
         "correct": int(correct),
         "values_correct": vc,
         "values_total": vt,
+        "values_stated": 0 if resp.abstained else values_stated(resp, item.expected_values),
+        "llm_error": int(_llm_failed(resp)),
         "abstained": int(resp.abstained),
         "skipped": int(bool(resp.config.get("skipped"))),
-        "latency_ms": resp.latency_ms,
+        # Replayed LLM responses return instantly; add back the latency measured when they were recorded.
+        "latency_ms": round(resp.latency_ms + float(resp.usage.get("replayed_latency_ms", 0) or 0), 2),
         "cost_usd": resp.cost_usd,
         "llm_input_tokens": int(resp.usage.get("input_tokens", 0) or 0),
         "llm_output_tokens": int(resp.usage.get("output_tokens", 0) or 0),
@@ -311,6 +321,10 @@ def summarize_answers(rows: list[dict], configs: list[Config]) -> list[dict]:
                 "numeric_ci_low": round(nlo, 4) if num else None,
                 "numeric_ci_high": round(nhi, 4) if num else None,
                 "numeric_n": len(num),
+                "numeric_stated_in_text": round(sum(r["values_stated"] == r["values_total"] for r in num) / len(num), 4)
+                if num
+                else None,
+                "llm_errors": sum(r["llm_error"] for r in rs),
                 "value_level_accuracy": round(
                     sum(r["values_correct"] for r in num) / max(sum(r["values_total"] for r in num), 1), 4
                 ),
@@ -502,7 +516,8 @@ def write_report(
         "",
         f"_Generated {meta['generated_at']} by `finintel evaluate`. Dataset: `{meta['dataset']}` "
         f"({meta['n_items']} questions, sha256 {meta['dataset_sha256'][:12]}). LLM: {meta['llm']}. "
-        f"Embeddings: {meta['embedding_model']}. Reranker: {meta['reranker']}._",
+        f"Embeddings: {meta['embedding_model']}. Reranker: {meta['reranker']}. "
+        f"Code: {meta['code']['commit'] or 'unknown'}{' + local changes' if meta['code']['source_modified'] else ''}._",
         "",
     ]
     if meta.get("note"):
@@ -510,21 +525,24 @@ def write_report(
     L += [
         "## Systems (same questions for every configuration)",
         "",
-        "| Config | Accuracy [95% CI] | Numeric acc. | Abstain (unanswerable) | False abstain | Citation compl. | "
+        "| Config | Accuracy [95% CI] | Numeric acc. | … stated in text | Abstain (unanswerable) | False abstain | Citation compl. | "
         "Citation correct. | Unsupported claims | Tool sel. | P50 ms | P95 ms | Ctx tokens | Cost/success |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for s in summary:
         if s.get("status") != "ok":
-            L.append(f"| {s['config']} | {s['status']} | | | | | | | | | | | |")
+            L.append(f"| {s['config']} | {s['status']} | | | | | | | | | | | | |")
             continue
         L.append(
             f"| {s['config']} | {s['accuracy']:.3f} [{s['accuracy_ci_low']:.3f}, {s['accuracy_ci_high']:.3f}] | "
-            f"{_fmt(s['numeric_accuracy'])} | {_fmt(s['appropriate_abstention_rate'])} | {_fmt(s['false_abstention_rate'])} | "
+            f"{_fmt(s['numeric_accuracy'])} | {_fmt(s['numeric_stated_in_text'])} | {_fmt(s['appropriate_abstention_rate'])} | {_fmt(s['false_abstention_rate'])} | "
             f"{_fmt(s['citation_completeness'])} | {_fmt(s['citation_correctness'])} | {_fmt(s['unsupported_claim_rate'])} | "
             f"{_fmt(s['tool_selection_accuracy'])} | {s['latency_p50_ms']:.1f} | {s['latency_p95_ms']:.1f} | "
             f"{s['avg_context_tokens']:.0f} | {_fmt(s['cost_per_successful_query_usd'])} |"
         )
+    errors = {s["config"]: s["llm_errors"] for s in summary if s.get("llm_errors")}
+    if errors:
+        L += ["", f"LLM calls that failed (the agent then used its rule-based path): {errors}"]
     L += ["", "## Accuracy by question category", ""]
     cats = sorted({r["category"] for r in by_cat})
     cfgs = list(dict.fromkeys(r["config"] for r in by_cat))
@@ -580,6 +598,19 @@ def write_report(
     (out / "report.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
 
+def _git_state() -> dict:
+    """Commit the results were produced from, and whether tracked source files had local changes."""
+    import subprocess
+
+    def run(*args: str) -> str:
+        return subprocess.run(["git", *args], capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+
+    try:
+        return {"commit": run("rev-parse", "--short", "HEAD"), "source_modified": bool(run("status", "--porcelain", "--", "src"))}
+    except (OSError, subprocess.SubprocessError):
+        return {"commit": None, "source_modified": None}
+
+
 def _versions() -> dict:
     out = {"python": platform.python_version()}
     for pkg in ("langgraph", "fastapi", "sqlalchemy", "fastembed", "numpy", "sqlglot", "anthropic"):
@@ -629,6 +660,7 @@ def run_evaluation(
         "embedding_model": runtime.retrieval.embedder.name,
         "reranker": runtime.retrieval.reranker.name,
         "corpus": runtime.repo.stats(),
+        "code": _git_state(),
         "versions": _versions(),
         "seconds": round(time.perf_counter() - started, 1),
         "note": note,

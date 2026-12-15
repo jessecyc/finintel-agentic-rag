@@ -213,3 +213,89 @@ def test_intel_style_short_headings():
         Block("text", "Statements. " * 30),
     ]
     assert [s.key for s in split_sections(blocks, "10-K")] == ["mdna", "financial_statements"]
+
+
+# ----------------------------------------------------------------------------- column headers (layouts from real 10-Ks)
+def _table_text(html_rows: str) -> str:
+    blocks = parse_html(f"<html><body><p>Intro</p><table>{html_rows}</table></body></html>")
+    return next(b.text for b in blocks if b.kind == "table")
+
+
+def test_year_row_with_a_unit_label_is_a_header_not_data():
+    # Microsoft: "(In millions, ...)" sits in the same row as the years.
+    text = _table_text(
+        "<tr><td>(In millions, except percentages)</td><td></td><td colspan=2>2026</td><td></td><td colspan=2>2025</td>"
+        "<td></td><td colspan=2>Percentage Change</td></tr>"
+        "<tr><td>Research and development</td><td></td><td>$</td><td>35,562</td><td></td><td>$</td><td>32,488</td>"
+        "<td></td><td></td><td>9%</td></tr>"
+    )
+    assert "Research and development | 2026: $35,562 | 2025: $32,488 | Percentage Change: 9%" in text
+
+
+def test_spanning_header_applies_to_every_column_below_it():
+    # Texas Instruments: one period header spans three year columns.
+    text = _table_text(
+        "<tr><td colspan=3>Consolidated Statements of Income</td><td colspan=3></td><td colspan=9>For Years Ended December 31,</td></tr>"
+        "<tr><td colspan=3>(In millions, except per-share amounts)</td><td colspan=3></td><td colspan=3>2025</td>"
+        "<td colspan=3>2024</td><td colspan=3>2023</td></tr>"
+        "<tr><td colspan=3>Revenue</td><td colspan=3></td><td>$</td><td>17,682</td><td></td><td>$</td><td>15,641</td><td></td>"
+        "<td>$</td><td>17,519</td><td></td></tr>"
+    )
+    line = next(x for x in text.split("\n") if x.startswith("Revenue |"))
+    assert line == (
+        "Revenue | For Years Ended December 31, 2025: $17,682 | For Years Ended December 31, 2024: $15,641"
+        " | For Years Ended December 31, 2023: $17,519"
+    )
+
+
+def test_amount_and_percentage_columns_for_the_same_date_stay_distinct():
+    # Broadcom: the same two dates appear once for amounts and once for "% of net revenue".
+    text = _table_text(
+        "<tr><td>.</td><td colspan=4>Fiscal Year Ended</td></tr>"
+        "<tr><td></td><td>November 2, 2025</td><td>November 3, 2024</td><td>November 2, 2025</td><td>November 3, 2024</td></tr>"
+        "<tr><td></td><td colspan=2>(In millions)</td><td colspan=2>(As a percentage of net revenue)</td></tr>"
+        "<tr><td>Operating income</td><td>25,484</td><td>13,463</td><td>40%</td><td>26%</td></tr>"
+    )
+    line = next(x for x in text.split("\n") if x.startswith("Operating income"))
+    assert "Fiscal Year Ended November 2, 2025: 25,484" in line
+    assert "Fiscal Year Ended November 2, 2025 (As a percentage of net revenue): 40%" in line
+    assert "(In millions)" in text
+
+
+def test_second_period_header_inside_a_table_replaces_the_first():
+    text = _table_text(
+        "<tr><td></td><td>Dec 27, 2025</td></tr><tr><td>Revenue</td><td>49,147</td></tr>"
+        "<tr><td></td><td>Dec 28, 2024</td></tr><tr><td>Revenue</td><td>49,471</td></tr>"
+    )
+    assert "Revenue | Dec 27, 2025: 49,147" in text and "Revenue | Dec 28, 2024: 49,471" in text
+
+
+def test_years_in_the_label_column_are_not_headers():
+    text = _table_text(
+        "<tr><td>Fiscal year</td><td>Amount</td></tr><tr><td>2027</td><td>$ 94</td></tr><tr><td>2028</td><td>$ 74</td></tr>"
+    )
+    assert "2027 | Amount: $ 94" in text or "2027 | Amount: $94" in text
+
+
+def test_tables_inside_inline_xbrl_wrappers_keep_their_structure():
+    html = (
+        "<html><body><p>Intro</p><div><ix:nonNumeric name='us-gaap:Note'><div>Sales by region (in millions):</div>"
+        "<div><table><tr><td></td><td>2025</td><td>2024</td></tr>"
+        "<tr><td>United States</td><td>11,363</td><td>8,735</td></tr></table></div></ix:nonNumeric></div></body></html>"
+    )
+    blocks = parse_html(html)
+    table = next(b for b in blocks if b.kind == "table")
+    assert "United States | 2025: 11,363 | 2024: 8,735" in table.text and table.scale == "millions"
+    assert any(b.kind == "text" and b.text == "Sales by region (in millions):" for b in blocks)
+
+
+def test_document_wide_units_label_tables_that_do_not_state_their_own():
+    # Texas Instruments states the units once, in a bullet before the tables.
+    html = (
+        "<html><body><p>All dollar amounts in the tables are stated in millions of U.S. dollars.</p>"
+        "<table><tr><td></td><td>2025</td></tr><tr><td>Revenue</td><td>$17,682</td></tr></table>"
+        "<table><tr><td>(In thousands)</td><td>2025</td></tr><tr><td>Grants</td><td>$12</td></tr></table></body></html>"
+    )
+    first, second = [b for b in parse_html(html) if b.kind == "table"]
+    assert first.text.startswith("[Amounts in millions]") and first.scale == "millions"
+    assert "millions" not in second.text

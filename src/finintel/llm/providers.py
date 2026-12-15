@@ -13,6 +13,7 @@ Providers
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
@@ -67,6 +68,7 @@ class LLMUsage:
     cost_usd: float = 0.0
     latency_ms: float = 0.0
     calls: int = 0
+    replayed_latency_ms: float = 0.0  # original latency of responses served from a replay store
 
     def add(self, other: LLMUsage) -> None:
         self.input_tokens += other.input_tokens
@@ -74,6 +76,7 @@ class LLMUsage:
         self.cost_usd += other.cost_usd
         self.latency_ms += other.latency_ms
         self.calls += other.calls
+        self.replayed_latency_ms += other.replayed_latency_ms
 
     def to_dict(self) -> dict:
         return {**self.__dict__, "cost_usd": round(self.cost_usd, 6)}
@@ -292,6 +295,48 @@ class AnthropicLLM:
             return schema.model_validate_json(text), usage
         except PydanticValidationError as exc:
             raise ValidationError("model output failed schema validation", code="bad_llm_output") from exc
+
+
+class ReplayLLM:
+    """Evaluation wrapper: an identical request gets the recorded response instead of a new sample.
+
+    Two configurations that differ only after the model call (the citation-verification ablation)
+    then see the same plan and the same draft, so their difference is the verifier's effect and
+    not sampling noise. It also makes an interrupted run resumable without paying twice. Recorded
+    tokens, cost and latency are reported as originally measured; only real calls reach the spend
+    ledger. Not used by the API or UI.
+    """
+
+    def __init__(self, inner: LLM, directory: Path, effort: str = ""):
+        self.inner = inner
+        self.dir = directory
+        self.effort = effort
+        self.name, self.model, self.is_paid = inner.name, inner.model, inner.is_paid
+        self.hits = self.misses = 0
+
+    def _path(self, system: str, prompt: str, schema: type[BaseModel], max_tokens: int | None) -> Path:
+        payload = json.dumps([self.model, self.effort, system, prompt, strict_json_schema(schema), max_tokens], sort_keys=True)
+        return self.dir / f"{hashlib.sha256(payload.encode()).hexdigest()[:32]}.json"
+
+    def complete_json(
+        self, *, system: str, prompt: str, schema: type[T], max_tokens: int | None = None, budget_usd: float | None = None
+    ) -> tuple[T, LLMUsage]:
+        path = self._path(system, prompt, schema, max_tokens)
+        if path.exists():
+            rec = json.loads(path.read_text(encoding="utf-8"))
+            usage = LLMUsage(**rec["usage"])
+            usage.replayed_latency_ms = usage.latency_ms
+            self.hits += 1
+            return schema.model_validate(rec["output"]), usage
+        out, usage = self.inner.complete_json(
+            system=system, prompt=prompt, schema=schema, max_tokens=max_tokens, budget_usd=budget_usd
+        )
+        self.misses += 1
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"output": out.model_dump(mode="json"), "usage": usage.__dict__}), encoding="utf-8")
+        tmp.replace(path)
+        return out, usage
 
 
 _LEDGER: SpendLedger | None = None

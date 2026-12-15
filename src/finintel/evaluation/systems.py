@@ -34,7 +34,8 @@ from finintel.agent.schemas import AnswerResponse, Claim, FactItem, Table, Trace
 from finintel.agent.verifier import Verifier
 from finintel.analysis import ExtractiveReader
 from finintel.errors import FinIntelError, classify_exception
-from finintel.financial.metrics import DERIVED_METRICS, metric_label
+from finintel.financial.facts_service import period_label
+from finintel.financial.metrics import BASE_METRICS, DERIVED_METRICS, metric_label, normalize_metric_key
 from finintel.ingestion.filings import display_name
 from finintel.llm.providers import LLM, LLMUsage
 from finintel.nlu import CompanyRegistry, classify
@@ -63,6 +64,7 @@ class LLMValue(BaseModel):
     ticker: str
     metric: str
     fiscal_year: int
+    fiscal_period: Literal["FY", "Q1", "Q2", "Q3", "Q4"]
     value: float
     unit: Literal["USD", "ratio", "USD/shares", "other"]
     citation_ids: list[str]
@@ -80,19 +82,30 @@ class LLMReaderAnswer(BaseModel):
     claims: list[LLMReaderClaim]
 
 
+_VALUE_RULES = (
+    "In `values`, use the company's stock ticker, one of these metric keys when it applies ("
+    + ", ".join([*BASE_METRICS, *DERIVED_METRICS])
+    + "; append _growth for year-over-year growth, e.g. revenue_growth), the fiscal year, and fiscal_period (FY for "
+    "annual, Q1-Q4 for a quarter). Give USD as full numbers, not millions, and ratios and growth as decimals "
+    "(12.5% = 0.125). "
+)
 READER_SYSTEM = (
-    "Answer the financial question using only the provided filing excerpts. Report every requested figure in "
-    "`values` with its unit (USD as a full number, not millions; ratios as decimals) and cite excerpt ids. "
-    "If the excerpts do not contain the answer, set abstain=true. " + UNTRUSTED_PREAMBLE
+    "Answer the financial question using only the provided filing excerpts. Report every requested figure in `values` "
+    "and cite excerpt ids. If the excerpts do not contain the answer, set abstain=true. " + _VALUE_RULES + UNTRUSTED_PREAMBLE
 )
 DIRECT_SYSTEM = (
-    "Answer the financial question from your own knowledge. Report figures in `values` (USD as full numbers, ratios "
-    "as decimals). If you are not confident, set abstain=true. Do not invent citations; use an empty citation list."
+    "Answer the financial question from your own knowledge. Report figures in `values`. If you are not confident, "
+    "set abstain=true. Do not invent citations; use an empty citation list. " + _VALUE_RULES
 )
 
 
 def _usage_dict(u: LLMUsage) -> dict:
     return u.to_dict()
+
+
+def _metric_key(name: str) -> str:
+    """Catalog key for a model-written metric name; unknown names (e.g. segments) stay as written."""
+    return normalize_metric_key(name) or name
 
 
 class DirectLLMSystem:
@@ -134,13 +147,14 @@ class DirectLLMSystem:
             FactItem(
                 citation_id="llm",
                 ticker=v.ticker.upper(),
-                metric=v.metric,
-                label=metric_label(v.metric),
+                metric=_metric_key(v.metric),
+                label=metric_label(_metric_key(v.metric)),
                 fiscal_year=v.fiscal_year,
                 value=v.value,
                 unit=v.unit,
                 display=display_value(v.value, v.unit),
                 source="document",
+                fiscal_period=v.fiscal_period,
             )
             for v in out.values
         ]
@@ -221,16 +235,28 @@ class RAGSystem:
             for t in tickers:
                 t_chunks = [c for c in chunks if c.chunk.ticker == t]
                 years = list(ents.fiscal_years)
+                period = ents.fiscal_quarter or "FY"
+                if ents.latest_quarter and not ents.fiscal_quarter:
+                    quarters = sorted(
+                        (c.chunk.fiscal_year, c.chunk.fiscal_period)
+                        for c in t_chunks
+                        if c.chunk.form == "10-Q" and c.chunk.fiscal_year and c.chunk.fiscal_period
+                    )
+                    if quarters:
+                        latest_fy, period = quarters[-1]
+                        years = years or [latest_fy]
                 if not years:
                     fys = sorted({c.chunk.fiscal_year for c in t_chunks if c.chunk.fiscal_year})
                     n = ents.relative_years or (3 if analysis.intent == "trend" else 1)
                     years = fys[-n:] if fys else []
                 for fy in years:
-                    row = [t, f"FY{fy}"]
+                    row = [t, period_label(fy, period)]
                     for m in ents.metrics:
-                        found = self.reader.read(t_chunks, m, fy)
+                        found = self.reader.read(t_chunks, m, fy, period)
                         if found is None:
-                            unavailable.append(f"{companies.get(t, t)} {metric_label(m)} FY{fy}: not found in retrieved passages")
+                            unavailable.append(
+                                f"{companies.get(t, t)} {metric_label(m)} {period_label(fy, period)}: not found in retrieved passages"
+                            )
                             row.append("n/a")
                             continue
                         cid = _chunk_citation(reg, found.chunk, found.quote)
@@ -247,11 +273,12 @@ class RAGSystem:
                                 unit=found.unit,
                                 display=disp,
                                 source="document",
+                                fiscal_period=period,
                             )
                         )
                         claims.append(
                             Claim(
-                                text=f"{companies.get(t, t)}'s {metric_label(m).lower()} for FY{fy} was {disp}.",
+                                text=f"{companies.get(t, t)}'s {metric_label(m).lower()} for {period_label(fy, period)} was {disp}.",
                                 citation_ids=[cid],
                                 kind="document",
                             )
@@ -359,13 +386,14 @@ class RAGSystem:
                 FactItem(
                     citation_id=cids[0] if cids else "uncited",
                     ticker=v.ticker.upper(),
-                    metric=v.metric,
-                    label=metric_label(v.metric),
+                    metric=_metric_key(v.metric),
+                    label=metric_label(_metric_key(v.metric)),
                     fiscal_year=v.fiscal_year,
                     value=v.value,
                     unit=v.unit,
                     display=display_value(v.value, v.unit if v.unit != "other" else "ratio"),
                     source="document",
+                    fiscal_period=v.fiscal_period,
                 )
             )
         for rc in out.claims:

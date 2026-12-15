@@ -8,9 +8,13 @@ from collections.abc import Callable, Sequence
 
 from finintel.agent.schemas import AnswerResponse
 from finintel.evaluation.dataset import EvalItem, ExpectedValue
+from finintel.processing.text import SCALE_WORDS, extract_numbers, lexical_tokens
 
 USD_REL_TOL = 0.005  # 0.5% relative (display rounding of $X.XXB is < 0.05%)
 RATIO_ABS_TOL = 0.0006  # 0.06 percentage points
+RESTATED_REL_TOL = 0.003  # display rounding of $1.86B is up to 0.27%
+RISK_OVERLAP = 0.6  # share of content words a claim must have in common with a changed risk factor
+RISK_MIN_SHARED = 4
 
 
 def value_matches(pred: float, gold: float, unit: str) -> bool:
@@ -40,14 +44,63 @@ def score_values(resp: AnswerResponse, expected: Sequence[ExpectedValue]) -> tup
     return correct, len(expected)
 
 
+def values_stated(resp: AnswerResponse, expected: Sequence[ExpectedValue]) -> int:
+    """How many expected values appear in the *written* answer.
+
+    ``score_values`` reads structured output, which for the agent comes straight from its tools.
+    This check reads the prose, so a figure an LLM omits or misstates is not credited. Only the
+    agent's claims count, not the tables and calculation listing that code appends to them.
+    """
+    parts = [c.text for c in resp.claims]
+    if resp.system != "agent":
+        parts.append(resp.answer_markdown)
+    money: list[float] = []
+    ratios: list[float] = []
+    for value, unit, _ in extract_numbers("\n".join(parts)):
+        if unit == "%":
+            ratios.append(abs(float(value)) / 100)
+        else:
+            money.append(abs(float(value)) * float(SCALE_WORDS.get(unit or "", 1)))
+    return sum(any(value_matches(n, abs(e.value), e.unit) for n in (ratios if e.unit == "ratio" else money)) for e in expected)
+
+
+def states_restatement(text: str, restatement: dict) -> bool:
+    """Whether ``text`` gives both the originally reported and the revised value.
+
+    Scored on the figures, not on wording, so every system (and an LLM's own phrasing) is judged
+    alike. The two figures must be distinct numbers: printing the same rounded value twice fails.
+    """
+    first, last = float(restatement["first"]), float(restatement["last"])
+    nums = {abs(float(v)) * float(SCALE_WORDS.get(unit or "", 1)) for v, unit, _ in extract_numbers(text)}
+
+    def near(n: float, target: float, other: float) -> bool:
+        t = abs(target)
+        return t > 0 and abs(n - t) / t <= RESTATED_REL_TOL and abs(n - t) <= abs(n - abs(other))
+
+    old = {n for n in nums if near(n, first, last)}
+    new = {n for n in nums if near(n, last, first)}
+    return any(a != b for a in old for b in new)
+
+
+def names_changed_risk(text: str, changed: Sequence[str]) -> bool:
+    """Whether ``text`` describes one of the added/removed risk factors (content-word overlap)."""
+    words = set(lexical_tokens(text))
+    for risk in changed:
+        target = set(lexical_tokens(risk))
+        shared = len(words & target)
+        if shared >= RISK_MIN_SHARED and shared / min(len(words), len(target)) >= RISK_OVERLAP:
+            return True
+    return False
+
+
 def answer_correct(item: EvalItem, resp: AnswerResponse, retrieved_grades: list[int] | None = None) -> bool:
     """Question-level correctness.
 
     * numeric categories – every expected value present and within tolerance
     * profitability – values correct and the margin-direction conclusion stated
     * narrative – not abstained and at least one cited/evidence chunk is relevant (proxy)
-    * risk_change – the diff tool ran and produced at least one added/removed item
-    * conflict – at least one expected restated concept is reported
+    * risk_change – a claim describes a risk factor that was actually added or removed
+    * conflict – a claim states both the original and the revised value of a real restatement
     * unanswerable – the system abstained
     """
     if not item.answerable:
@@ -68,12 +121,10 @@ def answer_correct(item: EvalItem, resp: AnswerResponse, retrieved_grades: list[
     if item.category == "narrative":
         return any(g > 0 for g in retrieved_grades or [])
     if item.category == "risk_change":
-        return any(tc.tool == "compare_risk_factors" and tc.status == "ok" for tc in resp.tool_calls) and any(
-            "risk factor:" in c.text.lower() for c in resp.claims
-        )
+        return any(names_changed_risk(c.text, item.expected_text.get("changed_risks", [])) for c in resp.claims)
     if item.category == "conflict":
-        concepts = set(item.expected_text.get("concepts", []))
-        return any(any(con in c.text for con in concepts) for c in resp.claims)
+        expected = item.expected_text.get("restatements", [])
+        return any(states_restatement(c.text, r) for c in resp.claims for r in expected)
     return False
 
 

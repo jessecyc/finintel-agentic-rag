@@ -121,7 +121,7 @@ else:
     companies = rt.repo.list_companies()
 
 system = st.sidebar.selectbox("System", cfg["systems"], index=cfg["systems"].index("agent"))
-mode = st.sidebar.selectbox("Retrieval mode", cfg["retrieval_modes"], index=len(cfg["retrieval_modes"]) - 1)
+mode = st.sidebar.selectbox("Retrieval mode", cfg["retrieval_modes"], index=cfg["retrieval_modes"].index("hybrid"))
 c1, c2, c3 = st.sidebar.columns(3)
 use_sql = c1.checkbox("SQL", value=True, help="Structured XBRL / SQL tools")
 use_calc = c2.checkbox("Calc", value=True, help="Deterministic calculator")

@@ -50,7 +50,7 @@ statement table, small enough for precise citations and a 512-token encoder.
 ("top line", "profitability") that embeddings handle well. RRF is rank-based, so BM25's
 unbounded scores and cosine similarities need no calibration (k=60, Cormack et al. 2009).
 
-**D8. Cross-encoder reranking is optional and its cost is measured.** On this CPU,
+**D8. Cross-encoder reranking is optional and its cost is measured (see D29 for the outcome).** On this CPU,
 reranking 40 candidates with `ms-marco-MiniLM-L-6-v2` costs about 0.8–1.3 s P50, versus
 about 15–20 ms for hybrid retrieval without it. The agent applies metadata filters first, so
 far fewer candidates are reranked. The latency/quality trade-off is reported, not assumed.
@@ -148,3 +148,41 @@ on the real corpus (Microsoft's MD&A was attributed to Item 6).
 **D26. Tune security rules on real data, and measure false positives.** The injection scanner
 flagged 11 legitimate chunks ("Securities Act as …"). Rules were tightened so that each requires
 an attack-specific continuation, with tests for both the real false positives and real attacks.
+
+**D27. Column headers are part of the data.** A linearized table row is only useful if each value
+carries its full header. Real statements stack headers over several rows, let one header span
+several columns ("For Years Ended December 31," over 2025 | 2024 | 2023), and put the unit label
+in the same row as the years. The parser therefore spreads a header over its `colspan`, treats a
+row of bare years as a header rather than data, starts a new header block when periods appear
+mid-table, and applies a document-wide statement of units to tables that state none. It also
+descends into inline-XBRL wrappers (`ix:nonNumeric`), which contain whole notes with their tables.
+
+**D28. Required steps are code; extra steps are the model's.** With an LLM planner, the steps that
+the question structurally needs (which facts, years and periods) are always added if the model's
+plan lacks them. The model can add evidence but cannot lose a figure. Evidence is keyed by the
+requested fiscal period, so a quarter fetched by mistake can never stand in for the annual value.
+The retrieval mode is configuration and is not offered to the model as an argument.
+
+**D29. Hybrid retrieval without reranking is the default.** The cross-encoder stays available
+(`hybrid_rerank`), but on this project's questions it did not improve retrieval and costs about two
+seconds per query on a laptop CPU. See the evaluation report for the measurements.
+
+**D30. Report material restatements, count rounding.** Filers re-report old figures at a different
+precision ($498.6M, later $499M). A change counts as a restatement only from 0.1% and $1M upwards;
+smaller differences are counted but not listed. Restated values are printed with enough digits to
+tell them apart.
+
+**D31. Score the answer, not the wording.** Correctness checks use figures and content overlap, so
+the deterministic composer, a RAG reader and an LLM are judged by the same rule. Model-written
+metric names are mapped to the catalog ("Total revenue" → `revenue`); names that are not a
+company-level metric ("Data Center revenue") stay unmapped and cannot match a company total.
+
+**D32. Replay model responses in ablations.** Two runs of an LLM differ by chance. During an
+evaluation run, an identical request returns the recorded response, so "with verification" and
+"without verification" judge the same draft. Recorded cost and latency are reported as originally
+measured. The API and UI never use the replay store.
+
+**D33. Separate the questions used for fixing from the questions used for reporting.** The first
+real-data run exposed bugs, and fixing them against the same questions would make any new score
+optimistic. A second question set (other wording, periods, topics and company pairings) was
+generated and run on committed code.

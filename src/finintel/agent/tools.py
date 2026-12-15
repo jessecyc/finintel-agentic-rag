@@ -52,15 +52,16 @@ class SearchArgs(BaseModel):
     fiscal_years: list[int] | None = None
     section_keys: list[str] | None = None
     k: int = Field(default=5, ge=1, le=20)
-    mode: Literal["dense", "bm25", "hybrid", "hybrid_rerank"] = "hybrid_rerank"
+    mode: Literal["dense", "bm25", "hybrid", "hybrid_rerank"] = "hybrid"
 
 
 class ReadMetricArgs(BaseModel):
     ticker: str
     metric: str
     fiscal_year: int
+    fiscal_period: Literal["FY", "Q1", "Q2", "Q3", "Q4"] = "FY"
     k: int = Field(default=8, ge=1, le=20)
-    mode: Literal["dense", "bm25", "hybrid", "hybrid_rerank"] = "hybrid_rerank"
+    mode: Literal["dense", "bm25", "hybrid", "hybrid_rerank"] = "hybrid"
 
 
 class SQLArgs(BaseModel):
@@ -146,9 +147,13 @@ class ToolRegistry:
             f"{label} fiscal year {a.fiscal_year}", QueryEntities(metrics=[a.metric], fiscal_years=[a.fiscal_year])
         )
         # A fiscal year's figures are reported in that year's 10-K and the following ones.
-        filters = RetrievalFilters(tickers=[a.ticker.upper()], fiscal_years=[a.fiscal_year, a.fiscal_year + 1])
+        filters = RetrievalFilters(
+            tickers=[a.ticker.upper()],
+            fiscal_years=[a.fiscal_year, a.fiscal_year + 1] if a.fiscal_period == "FY" else [a.fiscal_year],
+            form_types=None if a.fiscal_period == "FY" else ["10-Q"],
+        )
         res = self.retrieval.search(query, mode=a.mode, filters=filters, k=a.k, infer_filters=False)
-        found = self.reader.read(res.results, a.metric, a.fiscal_year)
+        found = self.reader.read(res.results, a.metric, a.fiscal_year, a.fiscal_period)
         return {"result": res, "extracted": found}
 
     def _sql(self, a: SQLArgs) -> dict:
@@ -182,37 +187,13 @@ class ToolRegistry:
 
     def _conflicts(self, a: ConflictArgs) -> dict:
         metrics = a.metrics or ["revenue", "net_income", "operating_income", "gross_profit", "cost_of_revenue"]
-        concepts = [c for m in metrics if m in BASE_METRICS for c in BASE_METRICS[m].concepts]
-        periods = self.repo.restated_periods(a.ticker, concepts)
-        details = []
-        for p in periods[:20]:
-            obs = [
-                f
-                for f in self.repo.query_facts(
-                    ticker=a.ticker, concepts=[p["concept"]], period_kinds=("annual", "instant", "quarterly")
-                )
-                if f.period_end == p["period_end"] and f.period_start == p["period_start"] and f.unit == p["unit"]
-            ]
-            details.append(
-                {
-                    "concept": p["concept"],
-                    "unit": p["unit"],
-                    "fiscal_year": obs[0].fiscal_year if obs else None,
-                    "period_start": str(p["period_start"]) if p["period_start"] else None,
-                    "period_end": str(p["period_end"]),
-                    "observations": [
-                        {
-                            "fact_id": o.id,
-                            "value": str(o.value),
-                            "accession": o.accession,
-                            "form": o.form,
-                            "filed_date": str(o.filed_date),
-                        }
-                        for o in sorted(obs, key=lambda x: x.filed_date)
-                    ],
-                }
-            )
-        return {"ticker": a.ticker.upper(), "conflicts": details, "count": len(periods)}
+        conflicts, trivial = self.facts.material_restatements(a.ticker.upper(), metrics)
+        return {
+            "ticker": a.ticker.upper(),
+            "conflicts": conflicts[:20],
+            "count": len(conflicts),
+            "rounding_differences": trivial,
+        }
 
     def _register(self) -> None:
         for spec in [

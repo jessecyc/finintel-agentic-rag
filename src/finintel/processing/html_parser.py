@@ -53,6 +53,11 @@ _HIDDEN_STYLE = re.compile(r"display\s*:\s*none", re.I)
 _BOLD_STYLE = re.compile(r"font-weight\s*:\s*(bold|[6-9]00)", re.I)
 _NUMERIC_CELL = re.compile(r"^\(?-?\$?\s*\d[\d,]*(\.\d+)?\)?%?$|^[—–-]+$")
 _SCALE_RE = re.compile(r"\(\s*in\s+(millions|thousands|billions)", re.I)
+# Units stated once for the whole document: "All dollar amounts in the tables are stated in millions".
+_DOCUMENT_SCALE_RE = re.compile(
+    r"\bamounts\b[^.]{0,80}\btables\b[^.]{0,80}\b(?:stated|presented|expressed|shown|are)\s+in\s+(millions|thousands|billions)",
+    re.I,
+)
 _PAGE_NOISE = re.compile(r"^(\d{1,3}|[ivxlc]{1,6}|table of contents|page \d+)$", re.I)
 
 
@@ -93,7 +98,12 @@ def _looks_bold(tag: Tag) -> bool:
 
 
 def _has_block_child(tag: Tag) -> bool:
-    return any(isinstance(child, Tag) and (child.name in BLOCK_TAGS or child.name == "table") for child in tag.children)
+    """Whether the tag contains block content at any depth.
+
+    Inline XBRL wraps whole notes in inline elements (``<div><ix:nonNumeric><div><table>``), so
+    looking only at direct children would flatten the tables inside into running text.
+    """
+    return tag.find(lambda t: t.name in BLOCK_TAGS or t.name == "table") is not None
 
 
 _BREAK_TAGS = {"br", "p", "div", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "table", "blockquote"}
@@ -152,10 +162,17 @@ def _is_numeric(cell: str) -> bool:
     return bool(_NUMERIC_CELL.match(cell.replace(" ", "")))
 
 
-def table_to_rows(table: Tag) -> list[list[str]]:
+def table_to_grid(table: Tag) -> tuple[list[list[str]], list[list[str]]]:
+    """Table as (rows, filled): ``filled`` repeats each cell's text across its colspan.
+
+    Data values are read from ``rows``; column headers from ``filled``, because in filings one
+    header cell ("For Years Ended December 31,") usually spans several value columns.
+    """
     rows: list[list[str]] = []
+    filled: list[list[str]] = []
     for tr in table.find_all("tr"):
         cells: list[str] = []
+        spread: list[str] = []
         for td in tr.find_all(["td", "th"]):
             text = _clean_cell(element_text(td))
             try:
@@ -164,55 +181,110 @@ def table_to_rows(table: Tag) -> list[list[str]]:
                 span = 1
             cells.append(text)
             cells.extend([""] * (span - 1))
+            spread.extend([text] * span)
         cells = _merge_cells(cells)
         if any(cells):
             rows.append(cells)
+            filled.append(spread)
     if not rows:
-        return []
+        return [], []
     width = max(len(r) for r in rows)
     rows = [r + [""] * (width - len(r)) for r in rows]
+    filled = [(r + [""] * width)[:width] for r in filled]
     # Drop columns that are empty in every row (spacers).
     keep = [j for j in range(width) if any(r[j] for r in rows)]
-    return [[r[j] for j in keep] for r in rows]
+    return [[r[j] for j in keep] for r in rows], [[r[j] for j in keep] for r in filled]
 
 
-def linearize_table(rows: list[list[str]]) -> str:
-    """Turn a table grid into lines where each value is tagged with its column header."""
+def table_to_rows(table: Tag) -> list[list[str]]:
+    return table_to_grid(table)[0]
+
+
+_YEAR_CELL = re.compile(r"^(?:FY\s*)?(?:19|20)\d{2}(?:\s*\(\w\))?$", re.I)
+_PERIOD_CELL = re.compile(
+    r"^(?:(?:for\s+)?(?:the\s+)?(?:fiscal\s+)?(?:years?|quarters?|(?:three|six|nine|twelve)\s+months?)\s+ended\b.*"
+    r"|(?:as\s+of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?(?:\s+(?:19|20)\d{2})?"
+    r"|change|%\s*change|percentage\s+change)$",
+    re.I,
+)
+_UNIT_CELL = re.compile(r"^\(?\s*(?:\$\s*)?(?:dollars\s+|amounts\s+)?in\s+(?:millions|thousands|billions)\b.*\)?$", re.I)
+
+
+def _is_value(cell: str) -> bool:
+    """A numeric cell that is a figure, not a year used as a column header."""
+    return _is_numeric(cell) and not _YEAR_CELL.match(cell)
+
+
+def _is_period_row(row: list[str]) -> bool:
+    cells = [c for c in row[1:] if c]
+    return bool(cells) and all(_YEAR_CELL.match(c) or _PERIOD_CELL.match(c) for c in cells)
+
+
+def _column_headers(rows: list[list[str]], filled: list[list[str]], header_idx: list[int], data: list[list[str]]) -> list[str]:
+    width = len(rows[0])
+    headers: list[str] = [""]
+    for j in range(1, width):
+        parts: list[str] = []
+        for i in header_idx:
+            cell = filled[i][j]
+            # A cell spanning over from the label column is a caption, not a column header.
+            if not cell or (cell == filled[i][0]) or _UNIT_CELL.match(cell) or cell in parts:
+                continue
+            parts.append(cell)
+        headers.append(" ".join(parts))
+    # Some tables put a header one column away from its values: borrow the nearest header on the
+    # left, but only if that column has no values of its own.
+    for j in range(2, width):
+        if headers[j] or not any(_is_value(r[j]) for r in data):
+            continue
+        k = j - 1
+        while k > 1 and not headers[k] and not any(r[k] for r in data):
+            k -= 1
+        if headers[k] and not any(_is_value(r[k]) for r in data):
+            headers[j] = headers[k]
+    return headers
+
+
+def linearize_table(rows: list[list[str]], filled: list[list[str]] | None = None) -> str:
+    """Turn a table grid into lines where each value is tagged with its full column header."""
     if not rows:
         return ""
-    numeric_rows = [i for i, r in enumerate(rows) if sum(_is_numeric(c) for c in r[1:] if c) >= 1 and r[0]]
-    if not numeric_rows:
+    filled = filled or rows
+    first_data = next((i for i, r in enumerate(rows) if r[0] and any(_is_value(c) for c in r[1:] if c)), None)
+    if first_data is None:
         return "\n".join(" | ".join(c for c in r if c) for r in rows)
 
-    first_data = numeric_rows[0]
-    header_rows = rows[:first_data]
-    width = len(rows[0])
-    headers: list[str] = []
-    for j in range(width):
-        parts = [hr[j] for hr in header_rows if j < len(hr) and hr[j]]
-        headers.append(" ".join(parts))
-    # Header cells often sit over the '$' column or a neighbour: propagate to empty headers
-    # of numeric columns from the nearest non-empty header to the left.
-    for j in range(1, width):
-        if not headers[j] and headers[j - 1] and j - 1 > 0:
-            col_numeric = any(_is_numeric(r[j]) for r in rows[first_data:] if r[j])
-            if col_numeric:
-                headers[j] = headers[j - 1]
+    # Split into blocks: header rows followed by the data rows they apply to. A new block starts
+    # when a row of periods appears in the middle of the table.
+    blocks: list[tuple[list[int], list[int]]] = [(list(range(first_data)), [])]
+    for i in range(first_data, len(rows)):
+        if _is_period_row(rows[i]):
+            if blocks[-1][1]:
+                blocks.append(([i], []))
+            else:
+                blocks[-1][0].append(i)
+        else:
+            blocks[-1][1].append(i)
 
     lines: list[str] = []
-    if header_rows:
-        caption = " ".join(" ".join(c for c in hr if c) for hr in header_rows if hr[0] and not any(hr[1:]))
-        if caption:
-            lines.append(caption)
-    for r in rows[first_data:]:
-        label = r[0]
-        values = [(headers[j], r[j]) for j in range(1, width) if r[j]]
-        if not values:
-            if label:
-                lines.append(f"{label}:")
-            continue
-        rendered = " | ".join(f"{h}: {v}" if h else v for h, v in values)
-        lines.append(f"{label} | {rendered}" if label else rendered)
+    for header_idx, data_idx in blocks:
+        captions: list[str] = []
+        for i in header_idx:
+            for c in [rows[i][0], *[c for c in rows[i][1:] if _UNIT_CELL.match(c)]]:
+                if c and c not in captions:
+                    captions.append(c)
+        if captions:
+            lines.append(" ".join(captions))
+        headers = _column_headers(rows, filled, header_idx, [rows[i] for i in data_idx])
+        for i in data_idx:
+            r = rows[i]
+            values = [(headers[j], r[j]) for j in range(1, len(r)) if r[j]]
+            if not values:
+                if r[0]:
+                    lines.append(f"{r[0]}:")
+                continue
+            rendered = " | ".join(f"{h}: {v}" if h else v for h, v in values)
+            lines.append(f"{r[0]} | {rendered}" if r[0] else rendered)
     return "\n".join(lines)
 
 
@@ -261,7 +333,7 @@ def parse_html(html: str | bytes) -> list[Block]:
                 continue
             if child.name == "table":
                 flush_inline()
-                rows = table_to_rows(child)
+                rows, filled = table_to_grid(child)
                 if not rows:
                     continue
                 numeric_cells = sum(_is_numeric(c) for r in rows for c in r if c)
@@ -273,7 +345,7 @@ def parse_html(html: str | bytes) -> list[Block]:
                         blocks.append(Block("text", txt, is_heading=_looks_bold(child) and len(txt) < 200))
                     continue
                 scale = _detect_scale(flat) or _detect_scale(last_text_for_scale)
-                text = linearize_table(rows)
+                text = linearize_table(rows, filled)
                 if scale and f"in {scale}" not in text.lower():
                     text = f"[Amounts in {scale}]\n{text}"
                 blocks.append(Block("table", text, scale=scale, rows=rows))
@@ -297,6 +369,11 @@ def parse_html(html: str | bytes) -> list[Block]:
             if child.name == "hr":
                 flush_inline()
                 continue
+            if _has_block_child(child):  # e.g. ix:nonNumeric / ix:continuation around a whole note
+                flush_inline()
+                walk(child)
+                flush_inline()
+                continue
             # Inline element (span, a, ix:nonfraction, font, b ...)
             pending_inline.append(element_text(child))
         return None
@@ -305,7 +382,25 @@ def parse_html(html: str | bytes) -> list[Block]:
     flush_inline()
     if not blocks:
         raise ParsingError("Document contained no extractable text")
+    _apply_document_scale(blocks)
     return blocks
+
+
+def _apply_document_scale(blocks: list[Block]) -> None:
+    """Label dollar tables that rely on a document-wide statement of units."""
+    stated = {m.group(1).lower() for b in blocks if b.kind == "text" for m in _DOCUMENT_SCALE_RE.finditer(b.text)}
+    if len(stated) != 1:
+        return
+    scale = stated.pop()
+    for b in blocks:
+        if (
+            b.kind == "table"
+            and b.scale is None
+            and "$" in b.text
+            and not re.search(r"\bin (?:millions|thousands|billions)\b", b.text, re.I)
+        ):
+            b.scale = scale
+            b.text = f"[Amounts in {scale}]\n{b.text}"
 
 
 def parse_pdf(data: bytes) -> list[Block]:

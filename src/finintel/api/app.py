@@ -50,7 +50,7 @@ class QueryRequest(BaseModel):
     tickers: list[str] | None = None
     fiscal_years: list[int] | None = None
     form_types: list[str] | None = None
-    retrieval_mode: Literal["dense", "bm25", "hybrid", "hybrid_rerank"] = "hybrid_rerank"
+    retrieval_mode: Literal["dense", "bm25", "hybrid", "hybrid_rerank"] = "hybrid"
     use_sql_tools: bool = True
     use_calculator: bool = True
     verify_citations: bool = True
@@ -64,7 +64,7 @@ class QueryRequest(BaseModel):
 
 class SearchRequest(BaseModel):
     query: str = Field(min_length=2, max_length=2000)
-    mode: Literal["dense", "bm25", "hybrid", "hybrid_rerank"] = "hybrid_rerank"
+    mode: Literal["dense", "bm25", "hybrid", "hybrid_rerank"] = "hybrid"
     tickers: list[str] | None = None
     fiscal_years: list[int] | None = None
     form_types: list[str] | None = None

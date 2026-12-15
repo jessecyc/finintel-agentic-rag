@@ -36,6 +36,7 @@ from finintel.agent.planner import (
     Evidence,
     PlannedStep,
     ResolvedScope,
+    covers,
     deterministic_plan,
     llm_plan,
     resolve_scope,
@@ -190,6 +191,8 @@ class FinancialAgent:
                 rejected = []
                 for s in proposed:
                     try:
+                        if s.tool in ("search_documents", "read_metric_from_documents"):
+                            s.args["mode"] = ctx.options.retrieval_mode
                         self.tools.validate(s.tool, s.args, allowed)
                         steps.append(s)
                     except FinIntelError as exc:
@@ -197,6 +200,12 @@ class FinancialAgent:
                 detail["llm_rejected_steps"] = rejected
                 if steps:
                     ctx.planner = "llm"
+                    # The steps the question structurally requires are always executed, so an
+                    # incomplete model plan can add evidence but never lose the figures.
+                    required = [s for s in deterministic_plan(ctx.analysis, ctx.scope, ctx.options) if s.tool in allowed]
+                    added = [r for r in required if not any(covers(s, r) for s in steps)]
+                    detail["added_required_steps"] = [{"tool": s.tool, "purpose": s.purpose} for s in added]
+                    steps = added + steps
             except FinIntelError as exc:
                 detail["llm_planner_error"] = classify_exception(exc).to_dict()
         if not steps:
@@ -281,7 +290,13 @@ class FinancialAgent:
                                 follow.append(
                                     PlannedStep(
                                         "read_metric_from_documents",
-                                        {"ticker": t, "metric": m, "fiscal_year": fy, "mode": opts.retrieval_mode},
+                                        {
+                                            "ticker": t,
+                                            "metric": m,
+                                            "fiscal_year": fy,
+                                            "fiscal_period": scope.period(t),
+                                            "mode": opts.retrieval_mode,
+                                        },
                                         f"Fallback: {metric_label(m)} FY{fy} for {t} from text",
                                         ("docmetric", t, m, fy),
                                     )
@@ -318,7 +333,13 @@ class FinancialAgent:
                             follow.append(
                                 PlannedStep(
                                     "read_metric_from_documents",
-                                    {"ticker": t, "metric": d, "fiscal_year": fy, "mode": opts.retrieval_mode},
+                                    {
+                                        "ticker": t,
+                                        "metric": d,
+                                        "fiscal_year": fy,
+                                        "fiscal_period": scope.period(t),
+                                        "mode": opts.retrieval_mode,
+                                    },
                                     f"Stated {metric_label(d)} FY{fy} for {t}",
                                     ("docmetric", t, d, fy),
                                 )
@@ -351,7 +372,13 @@ class FinancialAgent:
                             follow.append(
                                 PlannedStep(
                                     "read_metric_from_documents",
-                                    {"ticker": t, "metric": gm, "fiscal_year": fy, "mode": opts.retrieval_mode},
+                                    {
+                                        "ticker": t,
+                                        "metric": gm,
+                                        "fiscal_year": fy,
+                                        "fiscal_period": scope.period(t),
+                                        "mode": opts.retrieval_mode,
+                                    },
                                     f"Stated {metric_label(gm)} FY{fy} for {t}",
                                     ("docmetric", t, gm, fy),
                                 )
@@ -383,7 +410,7 @@ class FinancialAgent:
                 chunks = sorted(ctx.evidence.chunks.values(), key=lambda s: -s.score)
                 llm_out, usage = ctx.llm.complete_json(
                     system=COMPOSER_SYSTEM,
-                    prompt=llm_compose_prompt(ctx.question, comp, chunks),
+                    prompt=llm_compose_prompt(ctx.question, comp, chunks, ctx.analysis.intent),
                     schema=LLMComposition,
                     max_tokens=6000,
                     budget_usd=self._budget_left(ctx),
@@ -423,14 +450,22 @@ class FinancialAgent:
         comp = ctx.composition
         assert comp is not None
         chunk_texts = {f"doc:{cid}": sc.chunk.text for cid, sc in ctx.evidence.chunks.items()}
+        tool_values: dict[str, list[Decimal]] = {}
         for d in ctx.evidence.diffs.values():
+            counts = [Decimal(d[k]) for k in ("added", "removed", "modified")]
             for side in ("old", "new"):
                 acc = d[side]["accession"]
+                tool_values[f"doc:section:{acc}:risk_factors"] = counts
                 text = self.tools.repo.get_section_text(acc, "risk_factors")
                 if text:
                     chunk_texts[f"doc:section:{acc}:risk_factors"] = text
         kept, report = self.verifier.verify(
-            comp.claims, comp.citations, comp.calculations, chunk_texts, enabled=ctx.options.verify_citations
+            comp.claims,
+            comp.citations,
+            comp.calculations,
+            chunk_texts,
+            enabled=ctx.options.verify_citations,
+            tool_values=tool_values,
         )
         comp.claims = kept
         assert ctx.analysis is not None
@@ -468,6 +503,11 @@ class FinancialAgent:
         tool = step.tool
         if tool == "get_financial_metric":
             series: MetricSeries = data["series"]
+            wanted = ctx.scope.period(series.ticker) if ctx.scope else "FY"
+            if series.fiscal_period != wanted:
+                # Evidence is keyed by fiscal year, so a quarter must never overwrite (or pose as)
+                # the annual value the question asked for, and vice versa.
+                return f"{series.fiscal_period} values ignored: the question asks for {wanted}"
             for fy, mv in series.values.items():
                 ev.metric_values[(series.ticker, series.metric, fy)] = mv
             for fy in series.missing_years:

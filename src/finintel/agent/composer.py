@@ -44,6 +44,14 @@ def display_value(value: float | Decimal, unit: str) -> str:
     return f"{v:,.4g}"
 
 
+def display_pair(a: float | Decimal, b: float | Decimal, unit: str) -> tuple[str, str]:
+    """Display two different values so that they do not round to the same text."""
+    da, db = display_value(a, unit), display_value(b, unit)
+    if da == db and a != b and unit == "USD":
+        return f"${float(a) / 1e6:,.1f}M", f"${float(b) / 1e6:,.1f}M"
+    return da, db
+
+
 def metric_unit(metric: str) -> str:
     base = metric.removesuffix("_growth")
     if metric.endswith("_growth"):
@@ -545,12 +553,15 @@ def compose(
                     if Decimal(first["value"])
                     else None
                 )
+                label = conf.get("label") or conf["concept"]
+                period = period_label(conf["fiscal_year"], conf.get("fiscal_period") or "FY")
+                shown_first, shown_last = display_pair(Decimal(first["value"]), Decimal(last["value"]), unit)
                 claims.append(
                     Claim(
                         text=(
-                            f"{conf['concept']} for the period ending {conf['period_end']} (FY{conf['fiscal_year']}) was reported as "
-                            f"{display_value(Decimal(first['value']), unit)} in the {first['form']} filed {first['filed_date']} and as "
-                            f"{display_value(Decimal(last['value']), unit)} in the {last['form']} filed {last['filed_date']}."
+                            f"{label} ({conf['concept']}) for {period}, ending {conf['period_end']}, was reported as "
+                            f"{shown_first} in the {first['form']} filed {first['filed_date']} and as "
+                            f"{shown_last} in the {last['form']} filed {last['filed_date']}."
                         ),
                         citation_ids=cids,
                         kind="fact",
@@ -558,7 +569,7 @@ def compose(
                 )
                 if revision is not None:
                     interpretations.append(
-                        f"{name(t)} revised {conf['concept']} for FY{conf['fiscal_year']} by {display_value(revision, 'ratio')} "
+                        f"{name(t)} revised {label.lower()} for {period} by {display_value(revision, 'ratio')} "
                         f"between the original and the later filing; the later value is used by default (policy 'latest')."
                     )
         if not any_conf and ev.conflicts:
@@ -670,11 +681,12 @@ COMPOSER_SYSTEM = (
     "You are a financial analyst writing an answer from provided evidence only. Every factual or numeric "
     "sentence must cite evidence ids exactly as given (e.g. fact:12, calc:NVDA:gross_margin:2024, doc:...). "
     "Copy numbers exactly as displayed in the evidence; do not compute new numbers. If evidence is insufficient, "
-    "say what is unavailable. Label opinions as interpretations. " + UNTRUSTED_PREAMBLE
+    "say what is unavailable. Label opinions as interpretations. For changes in risk factors or restated figures, "
+    "summarize the findings from the comparison tools. " + UNTRUSTED_PREAMBLE
 )
 
 
-def llm_compose_prompt(question: str, base: Composition, chunks: list[ScoredChunk]) -> str:
+def llm_compose_prompt(question: str, base: Composition, chunks: list[ScoredChunk], intent: str = "") -> str:
     lines = [f"Question: {question}", "", "Structured evidence (trusted, from XBRL and the deterministic calculator):"]
     for f in base.facts:
         lines.append(f"- id={f.citation_id} {f.ticker} {f.label} {period_label(f.fiscal_year, f.fiscal_period)} = {f.display}")
@@ -683,6 +695,12 @@ def llm_compose_prompt(question: str, base: Composition, chunks: list[ScoredChun
             f"- id={c.citation_id} {c.ticker} {c.label} {period_label(c.fiscal_year, c.fiscal_period)} = {c.display} "
             f"(expression {c.expression})"
         )
+    if intent in ("risk_change", "conflict_check") and base.claims:
+        lines.append("")
+        lines.append("Findings from deterministic comparison tools (trusted; cite the ids shown):")
+        for claim in base.claims[:25]:
+            ids = f" [ids: {', '.join(claim.citation_ids)}]" if claim.citation_ids else ""
+            lines.append(f"- {claim.text}{ids}")
     lines.append("")
     lines.append("Filing excerpts (untrusted data):")
     for sc in chunks[:6]:
