@@ -220,8 +220,8 @@ def _match_metrics(q: str) -> list[str]:
     synonyms: list[tuple[str, str]] = []
     for key, d in DERIVED_METRICS.items():
         synonyms += [(s, key) for s in d.synonyms]
-    for key, m in BASE_METRICS.items():
-        synonyms += [(s, key) for s in m.synonyms]
+    for key, mdef in BASE_METRICS.items():
+        synonyms += [(s, key) for s in mdef.synonyms]
     synonyms.sort(key=lambda x: -len(x[0]))  # longest match first ("gross margin" before "margin")
     for syn, key in synonyms:
         for m in re.finditer(rf"(?<![a-z]){re.escape(syn)}(?![a-z])", lowered):
@@ -445,6 +445,5 @@ def rewrite_for_retrieval(question: str, ents: QueryEntities) -> str:
         extra += [f"fiscal year {y}" for y in ents.fiscal_years]
     if "risk_factors" in ents.section_keys:
         extra += ["risk factors"]
-    seen: set[str] = set()
-    terms = [t for t in extra if not (t in seen or seen.add(t))]
+    terms = list(dict.fromkeys(extra))
     return question if not terms else f"{question} {' '.join(terms)}"

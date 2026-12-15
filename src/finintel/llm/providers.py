@@ -118,7 +118,7 @@ class SpendLedger:
             self.spent_usd += amount
             if self.path is not None:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                data = {"spent_usd": 0.0, "calls": 0, "input_tokens": 0, "output_tokens": 0}
+                data: dict[str, Any] = {"spent_usd": 0.0, "calls": 0, "input_tokens": 0, "output_tokens": 0}
                 if self.path.exists():
                     try:
                         data.update(json.loads(self.path.read_text(encoding="utf-8")))

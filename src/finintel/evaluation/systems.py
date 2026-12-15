@@ -30,7 +30,7 @@ from finintel.agent.composer import (
 )
 from finintel.agent.graph import AgentService
 from finintel.agent.planner import AgentOptions
-from finintel.agent.schemas import AnswerResponse, Claim, FactItem, Table
+from finintel.agent.schemas import AnswerResponse, Claim, FactItem, Table, TraceEvent
 from finintel.agent.verifier import Verifier
 from finintel.analysis import ExtractiveReader
 from finintel.errors import FinIntelError, classify_exception
@@ -203,7 +203,7 @@ class RAGSystem:
                 abstain_reason=analysis.rationale,
                 answer_markdown=f"**Insufficient evidence.** {analysis.rationale}",
                 evidence=evidence,
-                trace=trace,
+                trace=[TraceEvent(**t) for t in trace],
                 latency_ms=round((time.perf_counter() - started) * 1000, 2),
                 estimated_context_tokens=ctx_tokens,
             )
@@ -298,7 +298,7 @@ class RAGSystem:
             unavailable=unavailable,
             tables=tables,
             evidence=evidence,
-            trace=trace,
+            trace=[TraceEvent(**t) for t in trace],
             verification=report.to_dict(),
             latency_ms=round((time.perf_counter() - started) * 1000, 2),
             estimated_context_tokens=ctx_tokens,
@@ -326,6 +326,7 @@ class RAGSystem:
         ctx_tokens: int,
         started: float,
     ) -> AnswerResponse:
+        assert self.llm is not None
         prompt = "\n\n".join(
             [f"Question: {question}", "Excerpts:"]
             + [wrap_untrusted(f"doc:{s.chunk.id}", s.chunk.context_header, s.chunk.text) for s in chunks]
@@ -342,7 +343,7 @@ class RAGSystem:
                 abstain_reason=info.message,
                 answer_markdown=f"_Error: {info.message}_",
                 evidence=evidence,
-                trace=trace,
+                trace=[TraceEvent(**t) for t in trace],
                 config={"error": info.to_dict()},
             )
         reg = CitationRegistry()
@@ -366,11 +367,11 @@ class RAGSystem:
                     source="document",
                 )
             )
-        for c in out.claims:
-            cids = [x for x in c.citation_ids if x in by_id]
+        for rc in out.claims:
+            cids = [x for x in rc.citation_ids if x in by_id]
             for x in cids:
                 _chunk_citation(reg, by_id[x])
-            claims.append(Claim(text=c.text, citation_ids=cids, kind="document"))
+            claims.append(Claim(text=rc.text, citation_ids=cids, kind="document"))
         citations = sorted(reg.items.values(), key=lambda x: x.number)
         _, report = self.verifier.verify(claims, citations, [], {k: s.chunk.text for k, s in by_id.items()}, enabled=False)
         return AnswerResponse(
@@ -383,7 +384,7 @@ class RAGSystem:
             claims=claims,
             citations=citations,
             evidence=evidence,
-            trace=trace,
+            trace=[TraceEvent(**t) for t in trace],
             verification=report.to_dict(),
             usage=_usage_dict(usage),
             cost_usd=usage.cost_usd,

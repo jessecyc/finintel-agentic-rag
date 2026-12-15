@@ -65,14 +65,14 @@ class Block:
 
 
 def _is_hidden(tag: Tag) -> bool:
-    style = tag.get("style") or ""
+    style = str(tag.get("style") or "")
     return bool(_HIDDEN_STYLE.search(style)) or tag.name in {"script", "style", "head", "title"}
 
 
 def _looks_bold(tag: Tag) -> bool:
     if tag.name in {"b", "strong", "h1", "h2", "h3", "h4", "h5", "h6"}:
         return True
-    if _BOLD_STYLE.search(tag.get("style") or ""):
+    if _BOLD_STYLE.search(str(tag.get("style") or "")):
         return True
     # A block whose text is entirely inside bold spans.
     texts = [t for t in tag.find_all(string=True) if t.strip()]
@@ -84,7 +84,7 @@ def _looks_bold(tag: Tag) -> bool:
         total += len(t.strip())
         parent = t.parent
         while parent is not None and parent is not tag:
-            if parent.name in {"b", "strong"} or _BOLD_STYLE.search(parent.get("style") or ""):
+            if parent.name in {"b", "strong"} or _BOLD_STYLE.search(str(parent.get("style") or "")):
                 bold_chars += len(t.strip())
                 break
             parent = parent.parent
@@ -139,7 +139,7 @@ def table_to_rows(table: Tag) -> list[list[str]]:
         for td in tr.find_all(["td", "th"]):
             text = _clean_cell(td.get_text(" "))
             try:
-                span = max(1, min(int(td.get("colspan", 1)), 50))
+                span = max(1, min(int(str(td.get("colspan") or 1)), 50))
             except (TypeError, ValueError):
                 span = 1
             cells.append(text)

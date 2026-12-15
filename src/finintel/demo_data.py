@@ -278,10 +278,10 @@ def _doc_name(spec: CompanySpec, fy: int) -> str:
     return f"{spec.ticker.lower()}-{spec.period_ends[fy].strftime('%Y%m%d')}.htm"
 
 
-def _fin(spec: CompanySpec, fy: int, metric: str, *, as_reported_in: int) -> int:
+def _fin(spec: CompanySpec, fy: int, metric: str, *, as_reported_in: int) -> float:
     """Value of ``metric`` for ``fy`` as reported in the 10-K for ``as_reported_in``."""
     y = spec.years[fy]
-    base = {
+    base: dict[str, float] = {
         "revenue": y.revenue,
         "cogs": y.cogs,
         "rd": y.rd,

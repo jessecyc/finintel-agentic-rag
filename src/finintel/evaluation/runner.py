@@ -360,7 +360,7 @@ def summarize_retrieval(rows: list[dict]) -> list[dict]:
 
 
 def ablation_deltas(rows: list[dict], base: str, others: list[str]) -> list[dict]:
-    by = defaultdict(dict)
+    by: dict[str, dict[str, dict]] = defaultdict(dict)
     for r in rows:
         by[r["config"]][r["item_id"]] = r
     out = []
@@ -649,7 +649,7 @@ def run_evaluation(
         encoding="utf-8",
     )
     # Keep a few full answers for inspection.
-    samples = {}
+    samples: dict[str, list[dict]] = {}
     for cfg in ("F_agent", "E_rag_hybrid_rerank"):
         for item in items[:: max(1, len(items) // 8)]:
             r = responses.get(cfg, {}).get(item.id)

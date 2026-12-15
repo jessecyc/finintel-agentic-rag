@@ -44,7 +44,7 @@ text), **calculated results** (formula, inputs, steps), **interpretations** (lab
 | Real SEC corpus results | **Pending**: set `SEC_USER_AGENT` (and optionally `ANTHROPIC_API_KEY`) in `.env`, then `python -m finintel real-run` |
 
 The test suite (138 tests, including PostgreSQL/pgvector integration tests) runs without
-credentials or network access. **CI is green** on GitHub Actions: lint, tests on Python 3.12 and 3.13 against a real
+credentials or network access. **CI is green** on GitHub Actions: lint, mypy, tests on Python 3.12 and 3.13 against a real
 `pgvector/pgvector:pg17` service, the Docker image build, and an evaluation smoke run.
 
 ## Architecture

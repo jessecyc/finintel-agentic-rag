@@ -19,7 +19,7 @@ import operator
 import time
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 
@@ -40,7 +40,7 @@ from finintel.agent.planner import (
     llm_plan,
     resolve_scope,
 )
-from finintel.agent.schemas import AnswerResponse, Claim, ToolCallRecord, TraceEvent
+from finintel.agent.schemas import AnswerResponse, Claim, ClaimKind, ToolCallRecord, TraceEvent
 from finintel.agent.tools import ToolRegistry
 from finintel.agent.verifier import Verifier
 from finintel.config import Settings
@@ -390,7 +390,7 @@ class FinancialAgent:
                 ctx.usage.add(usage)
                 kinds = {"fact", "calculation", "interpretation", "document"}
                 comp.claims = [
-                    Claim(text=c.text, citation_ids=c.citation_ids, kind=c.kind if c.kind in kinds else "fact")
+                    Claim(text=c.text, citation_ids=c.citation_ids, kind=cast(ClaimKind, c.kind if c.kind in kinds else "fact"))
                     for c in llm_out.claims
                 ]
                 comp.interpretations = llm_out.interpretations
@@ -432,6 +432,7 @@ class FinancialAgent:
             comp.claims, comp.citations, comp.calculations, chunk_texts, enabled=ctx.options.verify_citations
         )
         comp.claims = kept
+        assert ctx.analysis is not None
         if ctx.options.verify_citations and not comp.abstained:
             substantive = [
                 c for c in kept if c.kind != "interpretation" or ctx.analysis.intent in ("risk_change", "conflict_check")
@@ -486,9 +487,9 @@ class FinancialAgent:
                 return "no value found in retrieved passages"
             return f"{len(res.results)} passage(s)"
         if tool == "calculate":
-            key = step.key
-            if key and key[0] == "calc":
-                _, t, metric, fy = key
+            step_key = step.key
+            if step_key and step_key[0] == "calc":
+                _, t, metric, fy = step_key
                 period = ctx.scope.period(t) if ctx.scope else "FY"
                 suffix = "" if period == "FY" else f":{period}"
                 ev.calculations[(t, metric, fy)] = {
@@ -546,8 +547,8 @@ class ConversationStore:
         raw = self.cache.get(f"conv:{conversation_id}")
         return PreviousTurn.from_dict(raw) if raw else None
 
-    def put(self, conversation_id: str | None, analysis: QueryAnalysis) -> None:
-        if conversation_id and analysis.intent != "out_of_scope":
+    def put(self, conversation_id: str | None, analysis: QueryAnalysis | None) -> None:
+        if conversation_id and analysis is not None and analysis.intent != "out_of_scope":
             turn = PreviousTurn(analysis.retrieval_question or analysis.question, analysis.intent, analysis.entities)
             self.cache.set(f"conv:{conversation_id}", turn.to_dict(), self.ttl)
 

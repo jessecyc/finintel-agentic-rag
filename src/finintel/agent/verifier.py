@@ -98,15 +98,15 @@ def _evidence_values(
         m = re.search(r"in (millions|thousands|billions)", chunk_text, re.I)
         if m:
             scale = SCALE_WORDS[m.group(1).lower()[:-1]]  # "millions" -> "million"
-        for v, unit, _ in extract_numbers(chunk_text):
+        for num, unit, _ in extract_numbers(chunk_text):
             if unit == "%":
-                vals.append((v / 100, "ratio"))
+                vals.append((num / 100, "ratio"))
             elif unit in SCALE_WORDS:
-                vals.append((v * SCALE_WORDS[unit], "abs"))
+                vals.append((num * SCALE_WORDS[unit], "abs"))
             else:
-                vals.append((v, "abs"))
+                vals.append((num, "abs"))
                 if scale != 1:
-                    vals.append((v * scale, "abs"))
+                    vals.append((num * scale, "abs"))
     return vals
 
 

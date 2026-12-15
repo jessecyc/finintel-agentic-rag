@@ -61,10 +61,13 @@ class CalculationItem(BaseModel):
     fiscal_period: str = "FY"
 
 
+ClaimKind = Literal["fact", "calculation", "interpretation", "document"]
+
+
 class Claim(BaseModel):
     text: str
     citation_ids: list[str]
-    kind: Literal["fact", "calculation", "interpretation", "document"] = "fact"
+    kind: ClaimKind = "fact"
     # Set when the claim reproduces filing text verbatim; the verifier then requires an exact
     # (whitespace-normalized) match in the cited source.
     quote: str | None = None

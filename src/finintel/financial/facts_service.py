@@ -282,7 +282,7 @@ class FactsService:
                     accession=annual.accession,
                     form=annual.form,
                     filed_date=annual.filed_date,
-                    period_start=nine.period_end + dt.timedelta(days=1),
+                    period_start=(nine.period_end + dt.timedelta(days=1)) if nine.period_end else None,
                     period_end=annual.period_end,
                     source_url=annual.source_url,
                     policy=policy,

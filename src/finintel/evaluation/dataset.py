@@ -283,9 +283,9 @@ class DatasetBuilder:
             if not ya or not yb:
                 continue
             common = sorted(set(ya) & set(yb))
-            fy = common[-1] if common else None
-            if fy is None:
+            if not common:
                 continue
+            fy = common[-1]
             metric = self.rng.choice(["gross_margin", "operating_margin", "revenue"])
             vals = []
             rels = []

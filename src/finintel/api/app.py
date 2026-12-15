@@ -33,7 +33,7 @@ from finintel.agent.schemas import AnswerResponse
 from finintel.cache import cache_key, make_cache, make_rate_limiter
 from finintel.config import Settings, get_settings
 from finintel.errors import FinIntelError, NotFoundError, ValidationError, classify_exception
-from finintel.evaluation.systems import SYSTEMS, build_system
+from finintel.evaluation.systems import SYSTEMS, AgentSystem, build_system
 from finintel.llm.providers import get_llm
 from finintel.logging_utils import configure_logging, get_logger, new_request_id, request_id_var
 from finintel.observability import setup_tracing, span
@@ -275,7 +275,7 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None,
             fiscal_years=req.fiscal_years,
             form_types=req.form_types,
         )
-        if req.system == "agent":
+        if isinstance(system, AgentSystem):
             resp = system.answer(question, filters=filters, conversation_id=req.conversation_id)
         else:
             resp = system.answer(question, filters=filters)
@@ -297,7 +297,7 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None,
             verify_citations=req.verify_citations,
             retrieval_mode=req.retrieval_mode,
         )
-        system = build_system("agent", rt(), llm=llm, options=options)
+        system = AgentSystem(rt(), llm, options)
         rid = request_id_var.get()
 
         def events():  # type: ignore[no-untyped-def]

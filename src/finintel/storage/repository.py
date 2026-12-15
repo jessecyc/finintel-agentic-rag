@@ -334,7 +334,9 @@ class Repository:
     def start_run(self, params: dict) -> int:
         with self.engine.begin() as conn:
             res = conn.execute(insert(db.ingestion_runs).values(status="running", params=params))
-            return int(res.inserted_primary_key[0])
+            pk = res.inserted_primary_key
+            assert pk is not None
+            return int(pk[0])
 
     def finish_run(self, run_id: int, status: str, stats: dict, error: str | None = None) -> None:
         with self.engine.begin() as conn:

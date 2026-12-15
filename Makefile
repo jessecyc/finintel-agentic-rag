@@ -28,9 +28,10 @@ doctor: ## Check .env, database, models (prints yes/no only)
 real-run: ## Real SEC data: ingest -> dataset -> evaluation -> capped Claude run -> benchmarks
 	$(RUN) real-run --run-name real_v1
 
-lint: ## Ruff lint + format check
+lint: ## Ruff lint + format check + mypy
 	$(BIN)/ruff check src tests scripts benchmarks
 	$(BIN)/ruff format --check src tests scripts benchmarks
+	$(BIN)/mypy src/finintel
 
 format:
 	$(BIN)/ruff format src tests scripts benchmarks

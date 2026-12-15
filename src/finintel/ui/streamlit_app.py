@@ -79,7 +79,7 @@ def run_query(payload: dict, use_api: bool, on_step=None) -> dict:  # type: igno
             raise RuntimeError(json.dumps(r.json().get("error", r.text)))
         return r.json()
     from finintel.agent.planner import AgentOptions
-    from finintel.evaluation.systems import build_system
+    from finintel.evaluation.systems import AgentSystem, build_system
     from finintel.retrieval.base import RetrievalFilters
 
     rt = _local_runtime()
@@ -90,7 +90,7 @@ def run_query(payload: dict, use_api: bool, on_step=None) -> dict:  # type: igno
         retrieval_mode=payload["retrieval_mode"],
     )
     system = build_system(payload["system"], rt, llm=rt.llm, options=opts)
-    if payload["system"] == "agent":
+    if isinstance(system, AgentSystem):
         for event in system.stream(payload["question"], conversation_id=payload.get("conversation_id")):
             if event["type"] == "node" and on_step:
                 on_step(event)

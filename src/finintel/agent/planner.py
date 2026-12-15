@@ -258,6 +258,8 @@ def deterministic_plan(analysis: QueryAnalysis, scope: ResolvedScope, options: A
     elif intent == "risk_change":
         for t in scope.tickers:
             ys = sorted(analysis.entities.fiscal_years)
+            old: int | None
+            new: int | None
             if len(ys) >= 2:
                 old, new = ys[0], ys[-1]
             else:

@@ -66,7 +66,7 @@ def answer_correct(item: EvalItem, resp: AnswerResponse, retrieved_grades: list[
                 ok = "did not translate" in text or "contracted" in text or "declined" in text
         return ok
     if item.category == "narrative":
-        return bool(retrieved_grades) and any(g > 0 for g in retrieved_grades)
+        return any(g > 0 for g in retrieved_grades or [])
     if item.category == "risk_change":
         return any(tc.tool == "compare_risk_factors" and tc.status == "ok" for tc in resp.tool_calls) and any(
             "risk factor:" in c.text.lower() for c in resp.claims

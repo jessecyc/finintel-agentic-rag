@@ -235,9 +235,9 @@ def compose(
         return period_label(fy, scope.period(t) if scope is not None else "FY")
 
     if intent == "out_of_scope" or scope is None:
-        reason = f"I can't answer this from the ingested filings: {analysis.rationale}."
+        message = f"I can't answer this from the ingested filings: {analysis.rationale}."
         return Composition(
-            answer_markdown=f"**Insufficient evidence.** {reason}",
+            answer_markdown=f"**Insufficient evidence.** {message}",
             claims=[],
             facts=[],
             calculations=[],
@@ -396,7 +396,7 @@ def compose(
             )
 
         # Rule-based interpretations, computed only from values above (no new numbers).
-        def val(t: str, m: str, fy: int) -> Decimal | None:
+        def lookup_value(t: str, m: str, fy: int) -> Decimal | None:
             got = ev.value_for(t, m, fy)
             return got[0] if got else None
 
@@ -404,7 +404,7 @@ def compose(
             per_year: dict[int, list[tuple[Decimal, str]]] = {}
             for t in scope.tickers:
                 for fy in scope.years.get(t, []):
-                    v = val(t, m, fy)
+                    v = lookup_value(t, m, fy)
                     if v is not None:
                         per_year.setdefault(fy, []).append((v, t))
             if len(scope.tickers) >= 2:
@@ -416,9 +416,9 @@ def compose(
                             f"({display_value(best[0], metric_unit(m))})."
                         )
             for t in scope.tickers:
-                ys = [fy for fy in scope.years.get(t, []) if val(t, m, fy) is not None]
+                ys = [fy for fy in scope.years.get(t, []) if lookup_value(t, m, fy) is not None]
                 if len(ys) >= 2 and not m.endswith("_growth"):
-                    first, last = val(t, m, ys[0]), val(t, m, ys[-1])
+                    first, last = lookup_value(t, m, ys[0]), lookup_value(t, m, ys[-1])
                     if first is not None and last is not None:
                         direction = "increased" if last > first else "decreased" if last < first else "was unchanged"
                         interpretations.append(
@@ -428,8 +428,8 @@ def compose(
         if intent == "profitability_analysis":
             for t in scope.tickers:
                 for fy in scope.years.get(t, []):
-                    g_rev, g_op = val(t, "revenue_growth", fy), val(t, "operating_income_growth", fy)
-                    m_now, m_prev = val(t, "operating_margin", fy), val(t, "operating_margin", fy - 1)
+                    g_rev, g_op = lookup_value(t, "revenue_growth", fy), lookup_value(t, "operating_income_growth", fy)
+                    m_now, m_prev = lookup_value(t, "operating_margin", fy), lookup_value(t, "operating_margin", fy - 1)
                     if g_rev is None or m_now is None or m_prev is None:
                         continue
                     change = evaluate("now - prev", {"now": m_now, "prev": m_prev}).result
@@ -540,7 +540,7 @@ def compose(
                         period_end=conf["period_end"],
                     )
                     cids.append(cid)
-                change = (
+                revision: Decimal | None = (
                     evaluate("b / a - 1", {"a": Decimal(first["value"]), "b": Decimal(last["value"])}).result
                     if Decimal(first["value"])
                     else None
@@ -556,9 +556,9 @@ def compose(
                         kind="fact",
                     )
                 )
-                if change is not None:
+                if revision is not None:
                     interpretations.append(
-                        f"{name(t)} revised {conf['concept']} for FY{conf['fiscal_year']} by {display_value(change, 'ratio')} "
+                        f"{name(t)} revised {conf['concept']} for FY{conf['fiscal_year']} by {display_value(revision, 'ratio')} "
                         f"between the original and the later filing; the later value is used by default (policy 'latest')."
                     )
         if not any_conf and ev.conflicts:
@@ -587,9 +587,9 @@ def compose(
 
     substantive = [c for c in claims if c.kind != "interpretation" or intent in ("risk_change", "conflict_check")]
     abstained = not substantive
-    reason = None
+    abstain_reason: str | None = None
     if abstained:
-        reason = "insufficient evidence in the ingested filings"
+        abstain_reason = "insufficient evidence in the ingested filings"
         unavailable = unavailable or ["No supporting data was found."]
     comp = Composition(
         answer_markdown="",
@@ -602,7 +602,7 @@ def compose(
         tables=tables,
         chart_series=chart,
         abstained=abstained,
-        abstain_reason=reason,
+        abstain_reason=abstain_reason,
         context_lines=context_lines,
     )
     comp.answer_markdown = render_markdown(comp)
@@ -630,11 +630,11 @@ def render_markdown(comp: Composition) -> str:
             md.append("| " + " | ".join(r) + " |")
     if comp.calculations:
         md.append("\n**Calculations (deterministic)**")
-        for c in comp.calculations:
-            ins = ", ".join(f"{k} = {display_value(Decimal(v), input_unit(k, c.metric))}" for k, v in c.inputs.items())
+        for calc in comp.calculations:
+            ins = ", ".join(f"{k} = {display_value(Decimal(v), input_unit(k, calc.metric))}" for k, v in calc.inputs.items())
             md.append(
-                f"- {c.label} {c.ticker} {period_label(c.fiscal_year, c.fiscal_period)}: `{c.expression}` with {ins} → **{c.display}** "
-                f"{marker([*c.input_citations, c.citation_id])}"
+                f"- {calc.label} {calc.ticker} {period_label(calc.fiscal_year, calc.fiscal_period)}: `{calc.expression}` "
+                f"with {ins} → **{calc.display}** {marker([*calc.input_citations, calc.citation_id])}"
             )
     if comp.interpretations:
         md.append("\n**Interpretation** _(rule-based, derived only from the figures above)_")
@@ -647,9 +647,9 @@ def render_markdown(comp: Composition) -> str:
         md += [f"- {u}" for u in comp.unavailable]
     if comp.citations:
         md.append("\n**Sources**")
-        for c in comp.citations:
-            link = f" — {c.source_url}" if c.source_url else ""
-            md.append(f"- [{c.number}] {c.label}{link}")
+        for cit in comp.citations:
+            link = f" — {cit.source_url}" if cit.source_url else ""
+            md.append(f"- [{cit.number}] {cit.label}{link}")
     return "\n".join(md)
 
 
