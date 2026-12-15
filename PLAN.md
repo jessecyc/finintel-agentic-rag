@@ -12,7 +12,7 @@ actually implemented and verified; this file records intent and design.
 | Docker | Not installed | Dockerfile/compose are written and linted but **cannot be run here**; this is stated in docs. CI uses a real pgvector service container. |
 | PostgreSQL | Not installed | Local tests use **PGlite (Postgres 17 compiled to WASM, with pgvector)** through `py-pglite` + Node 26, so the real Postgres SQL path (pgvector `<=>`, read-only role, `statement_timeout`) is exercised locally. SQLite is the zero-dependency fallback backend. |
 | Redis | Not installed | Redis cache/rate-limit backends are tested with `fakeredis`; in-memory backends are the default. |
-| LLM keys | None configured | Entire system runs in **deterministic mock mode**. The Claude provider is implemented and unit-tested against a fake client, but paid calls are opt-in (`FININTEL_ALLOW_PAID_APIS=true`) with spending limits. No paid benchmark numbers will be claimed. |
+| LLM keys | None configured at planning time (a key was added later; results in `docs/evaluation-report.md`) | Entire system runs in **deterministic mock mode**. The Claude provider is implemented and unit-tested against a fake client, but paid calls are opt-in (`FININTEL_ALLOW_PAID_APIS=true`) with spending limits. No paid benchmark numbers will be claimed. |
 | SEC EDGAR | `data.sec.gov` and `www.sec.gov` reachable | `www.sec.gov` requires an email-shaped contact in the User-Agent. `SEC_USER_AGENT` is required configuration; development runs used a generic placeholder identifier at low volume. |
 | pip | Global `pip.ini` adds an unreachable extra index | Project installs use `pip --isolated`. |
 

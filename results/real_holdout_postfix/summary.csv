@@ -1,0 +1,13 @@
+config,description,n,status,accuracy,accuracy_ci_low,accuracy_ci_high,numeric_accuracy,numeric_ci_low,numeric_ci_high,numeric_n,numeric_stated_in_text,llm_errors,value_level_accuracy,appropriate_abstention_rate,false_abstention_rate,citation_completeness,citation_correctness,unsupported_claim_rate,tool_selection_accuracy,latency_p50_ms,latency_p95_ms,avg_context_tokens,llm_tokens_total,cost_usd_total,cost_per_successful_query_usd
+A_direct_llm,"Direct LLM, no retrieval",94,not run (requires LLM),,,,,,,,,,,,,,,,,,,,,,
+B_rag_dense,Dense-vector RAG,94,ok,0.2766,0.1809,0.3723,0.1875,0.0938,0.2812,64,0.1875,0,0.1905,1.0,0.5568,1.0,1.0,0.0156,,18.16,21.57,2496.4,0,0.0,0.0
+C_rag_bm25,BM25 RAG,94,ok,0.2234,0.1489,0.3085,0.1406,0.0625,0.2344,64,0.1406,0,0.1667,1.0,0.6136,1.0,1.0,0.0172,,8.63,10.98,2529.7,0,0.0,0.0
+D_rag_hybrid,Hybrid BM25+dense (RRF) RAG,94,ok,0.2447,0.1596,0.3404,0.1562,0.0625,0.25,64,0.1562,0,0.1667,1.0,0.5682,1.0,1.0,0.0312,,23.37,28.75,2517.4,0,0.0,0.0
+E_rag_hybrid_rerank,Hybrid + rerank RAG,94,ok,0.2447,0.1596,0.3404,0.1406,0.0625,0.2344,64,0.1406,0,0.1429,1.0,0.5795,1.0,1.0,0.0323,,1992.67,2128.63,2552.7,0,0.0,0.0
+F_agent,Agentic RAG with structured tools,94,ok,1.0,1.0,1.0,1.0,1.0,1.0,64,1.0,0,1.0,1.0,0.0,1.0,1.0,0.0,1.0,22.24,194.73,1243.1,0,0.0,0.0
+F-no_sql_tools,Agent without structured SQL/XBRL tools,94,ok,0.4362,0.3404,0.5319,0.2969,0.1875,0.4062,64,0.2969,0,0.381,1.0,0.1818,1.0,1.0,0.0,0.1818,61.34,191.94,4284.3,0,0.0,0.0
+F-no_calculator,Agent without the calculator tool,94,ok,0.5745,0.4681,0.6702,0.375,0.25,0.4844,64,0.375,0,0.3452,1.0,0.1932,1.0,1.0,0.0073,0.5227,40.61,193.92,2587.2,0,0.0,0.0
+F-no_verification,Agent without citation verification,94,ok,1.0,1.0,1.0,1.0,1.0,1.0,64,1.0,0,1.0,1.0,0.0,1.0,1.0,0.0,1.0,21.41,194.28,1243.1,0,0.0,0.0
+F-dense_retrieval,Agent with dense-only retrieval (no hybrid),94,ok,1.0,1.0,1.0,1.0,1.0,1.0,64,1.0,0,1.0,1.0,0.0,1.0,1.0,0.0,1.0,17.81,191.55,1230.6,0,0.0,0.0
+F-with_rerank,Agent with cross-encoder reranking added,94,ok,1.0,1.0,1.0,1.0,1.0,1.0,64,1.0,0,1.0,1.0,0.0,1.0,1.0,0.0,1.0,1704.86,2877.83,1264.4,0,0.0,0.0
+F-no_sql_with_rerank,"Agent without SQL tools, with reranking",94,ok,0.4574,0.3617,0.5638,0.3438,0.2344,0.4688,64,0.3438,0,0.3929,1.0,0.1591,1.0,1.0,0.0,0.1818,4136.29,10420.32,4283.1,0,0.0,0.0

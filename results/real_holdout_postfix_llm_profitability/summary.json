@@ -1,0 +1,90 @@
+{
+  "meta": {
+    "run_name": "real_holdout_postfix_llm_profitability",
+    "generated_at": "2026-12-15T06:50:11+00:00",
+    "dataset": "data/holdout_profitability4.jsonl",
+    "n_items": 4,
+    "dataset_sha256": "37451dbf8bd4d3b9861d191213b5cf756334675d36f64043983c7b1cb632ad81",
+    "llm": "claude-opus-5-5",
+    "embedding_model": "BAAI/bge-small-en-v1.5",
+    "reranker": "cross_encoder",
+    "corpus": {
+      "companies": 8,
+      "filings": 40,
+      "sections": 667,
+      "chunks": 9706,
+      "embeddings": 9706,
+      "financial_facts": 32229
+    },
+    "code": {
+      "commit": "f5a808c",
+      "source_modified": false
+    },
+    "versions": {
+      "python": "3.13.5",
+      "langgraph": "1.3.3",
+      "fastapi": "0.168.0",
+      "sqlalchemy": "2.1.10",
+      "fastembed": "0.9.1",
+      "numpy": "2.5.5",
+      "sqlglot": "30.40.0",
+      "anthropic": "2.20.0"
+    },
+    "seconds": 57.9,
+    "note": "The 4 held-out profitability questions re-asked after the prior-year-margin fix. Not a held-out result."
+  },
+  "systems": [
+    {
+      "config": "F_agent",
+      "description": "Agentic RAG with structured tools",
+      "n": 4,
+      "status": "ok",
+      "accuracy": 1.0,
+      "accuracy_ci_low": 1.0,
+      "accuracy_ci_high": 1.0,
+      "numeric_accuracy": 1.0,
+      "numeric_ci_low": 1.0,
+      "numeric_ci_high": 1.0,
+      "numeric_n": 4,
+      "numeric_stated_in_text": 1.0,
+      "llm_errors": 0,
+      "value_level_accuracy": 1.0,
+      "appropriate_abstention_rate": null,
+      "false_abstention_rate": 0.0,
+      "citation_completeness": 1.0,
+      "citation_correctness": 1.0,
+      "unsupported_claim_rate": 0.069,
+      "tool_selection_accuracy": 1.0,
+      "latency_p50_ms": 14122.91,
+      "latency_p95_ms": 16134.96,
+      "avg_context_tokens": 1814.8,
+      "llm_tokens_total": 30696,
+      "cost_usd_total": 0.214848,
+      "cost_per_successful_query_usd": 0.053712
+    }
+  ],
+  "retrieval": [],
+  "ablations": [],
+  "verifier": {
+    "control": {
+      "n": 29,
+      "flagged": 0,
+      "rate": 0.0
+    },
+    "numeric_change": {
+      "n": 16,
+      "flagged": 16,
+      "rate": 1.0
+    },
+    "wrong_citation": {
+      "n": 29,
+      "flagged": 29,
+      "rate": 1.0
+    },
+    "fabricated_citation": {
+      "n": 29,
+      "flagged": 29,
+      "rate": 1.0
+    }
+  }
+}

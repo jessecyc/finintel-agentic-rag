@@ -1,39 +1,39 @@
 # Resume bullets
 
-Rules: only implemented features; only numbers that exist in `results/`; say which data
-the numbers come from. **Replace the synthetic-corpus numbers with real-filing numbers**
-after running `make ingest-demo && make dataset && make evaluate` (they will be in
-`results/latest/report.md`).
+Rules: only implemented features, only numbers that exist in `results/`, and say what they were measured
+on. Source: `results/real_holdout_rescored` and `results/real_holdout_llm_rescored`.
 
-## Bullets as of now (truthful today)
+## Three bullets
 
-- **Built an agentic RAG platform over SEC filings** (Python, LangGraph, FastAPI, PostgreSQL +
-  pgvector) that answers multi-company financial questions with cited XBRL facts and a
-  deterministic Decimal calculator. The agent plans tool calls, runs read-only SQL, retries
-  and abstains within step, time, and cost budgets, and verifies every number against its
-  citation before answering.
+- **Built an agentic RAG platform over real SEC filings** (Python, LangGraph, FastAPI, PostgreSQL/pgvector,
+  Claude) covering 8 companies, 40 10-K/10-Q filings and 32K XBRL facts. On 22 held-out numeric questions it
+  returned every figure correctly, versus 17/22 for the same model with hybrid RAG and 17/22 with no
+  retrieval, by combining LLM planning with read-only SQL tools and a deterministic calculator.
 
-- **Implemented hybrid retrieval** (BM25 + bge-small embeddings fused with Reciprocal Rank
-  Fusion, cross-encoder reranking, metadata filters, query rewriting) with per-stage tracing,
-  and an evaluation harness comparing 6 systems and 6 ablations on identical questions with
-  bootstrap confidence intervals. The harness found and drove fixes for a fiscal-year
-  filter recall bug and a narrative false-answer case.
+- **Designed an evaluation harness** comparing 6 systems and 6 ablations on separate development and held-out
+  question sets with paired bootstrap confidence intervals. Showed that removing structured-data tools cuts
+  accuracy from 0.89 to 0.38, and dropped cross-encoder reranking after measuring about 2 s of added latency with no
+  retrieval gain.
 
-- **Engineered correctness and safety controls:** fiscal-year normalization for 52/53-week
-  calendars, restatement-aware point-in-time queries that prevent look-ahead bias, a
-  sqlglot-validated read-only SQL tool, layered prompt-injection defenses, and a citation
-  verifier that flagged 100% of 122 injected errors with 0 of 56 false positives
-  (synthetic test corpus). Shipped with 138 credential-free tests, including
-  PostgreSQL/pgvector integration tests, and green GitHub Actions CI (Python 3.12/3.13,
-  real pgvector service, Docker build).
+- **Found and fixed failures that only real data exposed:** a parser bug that had flattened half of all table
+  rows in the filings, and a scoring rule that overstated the system's own accuracy (0.98 → 0.89). Shipped with
+  208 credential-free tests and CI on Python 3.12/3.13 with a real pgvector service.
 
-## Template after the real-filing run
+## Shorter alternatives
 
-- Built an agentic RAG system over **[N] SEC 10-K filings from 8 companies** that raised
-  exact-numeric accuracy from **[E accuracy]** (hybrid + rerank RAG) to **[F accuracy]**
-  ([95% CI]) on a **[n]-question** XBRL-grounded benchmark, by combining LangGraph tool
-  planning, read-only SQL over XBRL facts, and a deterministic calculator.
-- Improved Recall@5 from **[dense]** to **[hybrid+rerank]** with hybrid BM25/dense retrieval
-  and RRF, and measured the reranking latency trade-off (**[x] ms → [y] ms P50**).
-- Reduced unsupported claims from **[F-no_verification rate]** to **[F rate]** with citation
-  verification (requires an LLM composer run; budgeted at **$[cost]** per successful query).
+- Built a citation verifier that re-checks every figure against its source and flagged 771 of 772 injected
+  errors in held-out answers; enforced a hard LLM spending cap across all evaluation runs.
+- Normalized 52/53-week fiscal calendars, restatements and point-in-time ("as of") values from XBRL to prevent
+  look-ahead bias, and derived Q4 figures that companies do not report separately.
+
+## Be ready for these questions
+
+| If you say | Expect | Honest answer |
+|---|---|---|
+| "22/22 vs 17/22" | How big is the sample? | Small: 22 questions, limited by a $10 budget. The paired 95% CI of the difference is [+0.045, +0.409], so the direction is supported but the size is uncertain. |
+| "held-out" | Who wrote the questions? | I did, from templates, with the same categories as the development set. They test wording and period changes, not new kinds of question. |
+| "every figure correct" | Isn't your ground truth the same database? | Yes, XBRL. The score measures finding and computing the right fact. I checked separately that 53 of the 54 underlying values are printed in the filings. |
+| overall accuracy 33/36 | Where does the lead come from? | Partly from risk-change and restatement questions, where the expected answer uses the agent's own tools. Without those and the narrative questions it is 22/25 vs 20/25. |
+| "verifier" | Did it improve real answers? | Not measurably. It caught injected errors, but removed 6 correct sentences from Claude's drafts, which I then fixed. |
+
+Do **not** claim: an AWS deployment, a live Langfuse/Jaeger setup, a FinanceBench score, or production users.

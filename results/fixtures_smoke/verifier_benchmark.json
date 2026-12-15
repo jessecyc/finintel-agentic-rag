@@ -1,17 +1,17 @@
 {
   "control": {
-    "n": 56,
+    "n": 61,
     "flagged": 0,
     "rate": 0.0
   },
   "numeric_change": {
-    "n": 45,
-    "flagged": 45,
+    "n": 50,
+    "flagged": 50,
     "rate": 1.0
   },
   "fabricated_citation": {
-    "n": 56,
-    "flagged": 56,
+    "n": 61,
+    "flagged": 61,
     "rate": 1.0
   },
   "wrong_citation": {

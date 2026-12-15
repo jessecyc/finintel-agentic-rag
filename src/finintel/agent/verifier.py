@@ -112,9 +112,12 @@ def _evidence_values(
                 vals.append((num, "abs"))
                 if scale != 1:
                     vals.append((num * scale, "abs"))
-                elif num >= 1000 or num != num.to_integral_value():
-                    # The passage shows "9,042" without stating units (they are elsewhere in the
-                    # filing): "$9,042 million" matches its digits and contradicts nothing it says.
+        if scale == 1 and "$" in chunk_text:
+            # A dollar table without stated units (they are elsewhere in the filing): "$149 million"
+            # matches the digits of a "149" cell and contradicts nothing the passage says.
+            cells = "\n".join(line.split("|", 1)[1] for line in chunk_text.split("\n") if "|" in line)
+            for num, unit, _ in extract_numbers(cells):
+                if unit is None:
                     vals += [(num * s, "abs") for s in (Decimal(10) ** 3, Decimal(10) ** 6)]
     return vals
 

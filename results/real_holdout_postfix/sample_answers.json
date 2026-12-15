@@ -1,0 +1,78 @@
+{
+  "F_agent": [
+    {
+      "question": "What operating income did AMD post for fiscal year 2024?",
+      "answer": "**Answer** - AMD reported operating income of $1.90B for FY2024. [1] **Context from filings** _(quoted, untrusted source text)_ > Embedded operating income was $1.4 billion in 2024, compared to operating income of $2.6 billion in 2023. [2] > The following table provides a summary of net revenue and operating income (loss) by segment for 2024 and 2023: [3] **Sources** - [1] AMD \u2014 Operating income FY2024 (us-gaap:OperatingIncomeLoss), as reported in 10-K filed 2026-02-04 (accession 0000002488-26-000018) \u2014 https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm - [2] ADVANCED MICRO DEVICES INC 10-K FY2024 \u2014 MANAGEMENT\u2019S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS \u2014 https://www.sec.gov/Archives/edgar/data/2488/000000248825000012/amd-20241228.htm - [3] ADVANCED MICRO DEVICES INC 10-K FY2024 \u2014 MANAGEMENT\u2019S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS \u2014 https://www.sec.gov/Archives/edgar/data/2488/000000248825000012/amd-20241228.htm"
+    },
+    {
+      "question": "Work out the net margin of Broadcom for fiscal year 2024.",
+      "answer": "**Answer** - Broadcom's net margin for FY2024 was 11.43% (deterministic calculation from reported figures). [3] **Calculations (deterministic)** - Net margin AVGO FY2024: `net_income / revenue` with net_income = $5.89B, revenue = $51.57B \u2192 **11.43%** [1][2][3] **Context from filings** _(quoted, untrusted source text)_ > Direct sales to one customer, which is a distributor, accounted for 28% and 21% of our net revenue for fiscal years 2024 and 2023, respectively. [4] > We believe aggregate sales to our top five end customers, through all channels, accounted for approximately 40% and 35% of our net revenue for fiscal years 2024 and 2023, respectively. [4] **Sources** - [1] Broadcom \u2014 Net income FY2024 (us-gaap:NetIncomeLoss), as reported in 10-K filed 2024-12-20 (accession 0001730168-24-000139) \u2014 https://www.sec.gov/Archives/edgar/data/1730168/000173016824000139/avgo-20241103.htm - [2] Broadcom \u2014 Revenue FY2024 (us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax), as reported in 10-K filed 2025-12-18 (accession 0001730168-25-000121) \u2014 https://www.sec.gov/Archives/edgar/data/1730168/000173016825000121/avgo-20251102.htm - [3] Calculation: Net margin FY2024 = net_income / revenue - [4] Broadcom Inc. 10-K FY2024 \u2014 MANAGEMENT\u2019S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS \u2014 https://www.sec.gov/Archives/edgar/data/1730168/000173016824000139/avgo-20241103.htm"
+    },
+    {
+      "question": "How much net income did Apple earn in FY2024?",
+      "answer": "**Answer** - Apple reported net income of $93.74B for FY2024. [1] **Context from filings** _(quoted, untrusted source text)_ > The Company is subject to income taxes in the U.S. [2] > Provision for income taxes, effective tax rate and statutory federal income tax rate for 2024, 2023 and 2022 were as follows (dollars in millions): [3] **Sources** - [1] Apple \u2014 Net income FY2024 (us-gaap:NetIncomeLoss), as reported in 10-K filed 2026-11-03 (accession 0000320193-26-000026) \u2014 https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm - [2] Apple Inc. 10-K FY2024 \u2014 Management\u2019s Discussion and Analysis of Financial Condition and Results of Operations \u2014 https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/aapl-20240928.htm - [3] Apple Inc. 10-K FY2024 \u2014 Management\u2019s Discussion and Analysis of Financial Condition and Results of Operations \u2014 https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/aapl-20240928.htm"
+    },
+    {
+      "question": "Which had the higher operating margin in FY2025, Apple or NVIDIA?",
+      "answer": "**Answer** - Apple's operating margin for FY2025 was 31.97% (deterministic calculation from reported figures). [3] - NVIDIA's operating margin for FY2025 was 62.42% (deterministic calculation from reported figures). [6] **Comparison** | Company | Fiscal year | Operating margin | |---|---|---| | AAPL | FY2025 | 31.97% | | NVDA | FY2025 | 62.42% | **Calculations (deterministic)** - Operating margin AAPL FY2025: `operating_income / revenue` with operating_income = $133.05B, revenue = $416.16B \u2192 **31.97%** [1][2][3] - Operating margin NVDA FY2025: `operating_income / revenue` with operating_income = $81.45B, revenue = $130.50B \u2192 **62.42%** [4][5][6] **Interpretation** _(rule-based, derived only from the figures above)_ - In FY2025, NVIDIA had the highest operating margin among the companies compared (62.42%). **Context from filings** _(quoted, untrusted source text)_ > Reportable segment operating income \u2013 The year over year increase in Compute & Networking segment operating income was driven by growth in revenue. [7] > The year over year decrease in Graphics segment operating income was driven by an increase of 44% in segment operating expenses, partially offset by growth in revenue. [7] **Sources** - [1] Apple \u2014 Operating income FY2025 (us-gaap:OperatingIncomeLoss), as reported in 10-K filed 2026-11-03 (accession 0000320193-26-000026) \u2014 https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm - [2] Apple \u2014 Revenue FY2025 (us-gaap:RevenueFromContractWi"
+    },
+    {
+      "question": "Apple's sales changed in fiscal 2025. Did operating margin improve along with revenue growth?",
+      "answer": "**Answer** - Apple's operating margin for FY2025 was 31.97% (deterministic calculation from reported figures). [3] - Apple's revenue growth for FY2025 was 6.43% (deterministic calculation from reported figures). [5] - Apple's operating income growth for FY2025 was 7.98% (deterministic calculation from reported figures). [7] - Apple's operating margin for FY2024 was 31.51% (deterministic calculation from reported figures). [8] **Comparison** | Company | Fiscal year | Operating margin | Revenue growth | Operating income growth | |---|---|---|---|---| | AAPL | FY2025 | 31.97% | 6.43% | 7.98% | **Calculations (deterministic)** - Operating margin AAPL FY2025: `operating_income / revenue` with operating_income = $133.05B, revenue = $416.16B \u2192 **31.97%** [1][2][3] - Revenue growth AAPL FY2025: `current / prior - 1` with current = $416.16B, prior = $391.04B \u2192 **6.43%** [2][4][5] - Operating income growth AAPL FY2025: `current / prior - 1` with current = $133.05B, prior = $123.22B \u2192 **7.98%** [1][6][7] - Operating margin AAPL FY2024: `operating_income / revenue` with operating_income = $123.22B, revenue = $391.04B \u2192 **31.51%** [4][6][8] **Interpretation** _(rule-based, derived only from the figures above)_ - FY2025 (Apple): revenue changed 6.43%, operating income changed 7.98%, operating margin moved +0.46 percentage points to 31.97% \u2014 revenue growth translated into higher operating profitability (operating leverage). **Context from filings** _(quoted, untrusted source text)_ > Servic"
+    },
+    {
+      "question": "What was AMD's year-over-year revenue growth in Q2 FY2026?",
+      "answer": "**Answer** - AMD reported revenue of $11.54B for Q2 FY2026. [1] - AMD's revenue growth for Q2 FY2026 was 50.11% (deterministic calculation from reported figures). [3] **Comparison** | Company | Fiscal year | Revenue | Revenue growth | |---|---|---|---| | AMD | Q2 FY2026 | $11.54B | 50.11% | **Calculations (deterministic)** - Revenue growth AMD Q2 FY2026: `current / prior - 1` with current = $11.54B, prior = $7.68B \u2192 **50.11%** [1][2][3] **Context from filings** _(quoted, untrusted source text)_ > The increase in operating income in both periods was primarily driven by higher revenue, partially offset by higher cost of sales and operating expenses. [4] > International sales, based on billing location of customers who purchased directly from us, were 57% and 64% of net revenue for the three months ended September 26, 2026 and September 27, 2025, respectively, and 66% and 67% of net revenue for the nine months ended September 26, 2026 and September 27, 2025, respectively. [4] **Sources** - [1] AMD \u2014 Revenue Q2 FY2026 (us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax), as reported in 10-Q filed 2026-08-05 (accession 0000002488-26-000123) \u2014 https://www.sec.gov/Archives/edgar/data/2488/000000248826000123/amd-20260627.htm - [2] AMD \u2014 Revenue Q2 FY2025 (us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax), as reported in 10-Q filed 2026-08-05 (accession 0000002488-26-000123) \u2014 https://www.sec.gov/Archives/edgar/data/2488/000000248826000123/amd-20260627.htm - [3] Ca"
+    },
+    {
+      "question": "How does Broadcom describe its business and products?",
+      "answer": "**Answer** - We maintain design, product and software development engineering expertise and resources at locations primarily in the U.S., Asia, and Europe. [1] - We combine global scale, engineering depth, broad product portfolio, superior execution and operational focus to deliver category-leading semiconductor and infrastructure software solutions. [1] - Our strategy is focused on sustained technology leadership and developing category-leading solutions to deliver a comprehensive suite of innovative infrastructure technology products to the world\u2019s leading business and government customers. [1] - We seek to achieve this through extensive internal research and development, as well as strategic acquisitions of businesses and technologies, to ensure our products retain their technology market leadership. [1] **Sources** - [1] Broadcom Inc. 10-K FY2025 \u2014 BUSINESS \u2014 https://www.sec.gov/Archives/edgar/data/1730168/000173016825000121/avgo-20251102.htm"
+    },
+    {
+      "question": "What risk factors did NVIDIA add or remove in its fiscal 2025 10-K compared with fiscal 2024?",
+      "answer": "**Answer** - Compared with its FY2024 10-K, NVIDIA's FY2025 risk factors contain 56 new passages, 43 removed passages and 39 modified passages. - New risk factor: \u201c\u2022We are subject to complex laws, rules, regulations, and political and other actions, including restrictions on the export of our products, which may adversely impact our business.\u201d [1] - New risk factor: \u201c\u2022our customers' ability to invest in AI infrastructure.\u201d [1] - New risk factor: \u201cWe are subject to complex laws, rules, regulations, and political and other actions, including restrictions on the export of our products, which may adversely impact our business.\u201d [1] - New risk factor: \u201cOver the past three years, we have been subject to a series of shifting and expanding export control restrictions, impacting our ability to serve customers outside the United States.\u201d [1] - New risk factor: \u201cThe AI Diffusion IFR would encourage our customers to invest in alternatives that are not affected by USG regulations, including foreign competition.\u201d [1] - New risk factor: \u201ccause us to incur significant costs to respond to, defend, and resolve such claims, and they may also divert the efforts and attention of management and technical personnel.\u201d [1] **NVIDIA risk factor changes FY2024\u2192FY2025** | Change | Risk factor | |---|---| | added | \u2022We are subject to complex laws, rules, regulations, and political and other actions, including restrictions on the export of our products, which may adversely | | added | \u2022our customers' abil"
+    },
+    {
+      "question": "How much net income did Netflix earn in FY2024?",
+      "answer": "**Insufficient evidence.** I could not find data to answer this question (no company from the ingested corpus was recognized (mentioned: Netflix)). **Unavailable** - no company from the ingested corpus was recognized (mentioned: Netflix)"
+    }
+  ],
+  "E_rag_hybrid_rerank": [
+    {
+      "question": "What operating income did AMD post for fiscal year 2024?",
+      "answer": "**Answer** - AMD's operating income for FY2024 was $1.90B. [1] **Sources** - [1] ADVANCED MICRO DEVICES INC 10-K FY2025 \u2014 FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA \u2014 https://www.sec.gov/Archives/edgar/data/2488/000000248826000018/amd-20251227.htm"
+    },
+    {
+      "question": "Work out the net margin of Broadcom for fiscal year 2024.",
+      "answer": "**Insufficient evidence.** **Unavailable** - Broadcom Net margin FY2024: not found in retrieved passages"
+    },
+    {
+      "question": "How much net income did Apple earn in FY2024?",
+      "answer": "**Answer** - Apple's net income for FY2024 was $93.74B. [1] **Sources** - [1] Apple Inc. 10-K FY2024 \u2014 Financial Statements and Supplementary Data \u2014 https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/aapl-20240928.htm"
+    },
+    {
+      "question": "Which had the higher operating margin in FY2025, Apple or NVIDIA?",
+      "answer": "**Insufficient evidence.** **Unavailable** - Apple Operating margin FY2025: not found in retrieved passages - NVIDIA Operating margin FY2025: not found in retrieved passages"
+    },
+    {
+      "question": "Apple's sales changed in fiscal 2025. Did operating margin improve along with revenue growth?",
+      "answer": "**Insufficient evidence.** **Unavailable** - Apple Revenue growth FY2025: not found in retrieved passages - Apple Operating margin FY2025: not found in retrieved passages"
+    },
+    {
+      "question": "What was AMD's year-over-year revenue growth in Q2 FY2026?",
+      "answer": "**Insufficient evidence.** **Unavailable** - AMD Revenue growth Q2 FY2026: not found in retrieved passages"
+    },
+    {
+      "question": "How does Broadcom describe its business and products?",
+      "answer": "**Answer** - Nature of Products and Services Our products and services can be broadly categorized as sales of products and subscriptions and services. [1] - We have elected to exclude from the transaction price any taxes collected from a customer and to account for shipping and handling activities performed after a customer obtains control of the product as activities to fulfill the promise to transfer the product. [1] - From time to time, certain customers agree to pay us secure supply fees in exchange for prioritized fulfillment of product orders. [1] - Such fees are included in the transaction price of the product orders and are recognized as revenue in the period that control over the products is transferred to the customer. [1] **Sources** - [1] Broadcom Inc. 10-K FY2024 \u2014 FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA \u2014 https://www.sec.gov/Archives/edgar/data/1730168/000173016824000139/avgo-20241103.htm"
+    },
+    {
+      "question": "What risk factors did NVIDIA add or remove in its fiscal 2025 10-K compared with fiscal 2024?",
+      "answer": "**Insufficient evidence.**"
+    },
+    {
+      "question": "How much net income did Netflix earn in FY2024?",
+      "answer": "**Insufficient evidence.** no company from the ingested corpus was recognized (mentioned: Netflix)"
+    }
+  ]
+}

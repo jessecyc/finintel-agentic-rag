@@ -466,6 +466,10 @@ def test_verifier_accepts_table_figures_whose_units_are_stated_elsewhere(runtime
     row = "Research and development | 2025: $9,042 | 2024: $8,893"
     assert not unsupported("R&D expense was $9,042 million in fiscal 2025.", row)
     assert unsupported("R&D expense was $9,442 million in fiscal 2025.", row)
+    change = row + " | Change: $149\nSelling, general and administrative | 2025: 3,110 | Change: 351"
+    assert not unsupported("R&D rose $149 million and SG&A rose $351 million.", change)
+    assert unsupported("R&D rose $194 million and SG&A rose $351 million.", change)
+    assert unsupported("The charge was $149 million.", "We paid $5 to 149 employees.")  # prose, not a table cell
     assert unsupported("R&D expense was $9,042 million in fiscal 2025.", "(In thousands)\n" + row)  # contradicts the source
     assert not unsupported(
         "Recent 10-Qs state that prior year amounts were reclassified.", "Prior year amounts were reclassified."

@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-14. "Verified" means executed on the development machine (Windows 11,
+Last updated: 2026-12-15. "Verified" means executed on the development machine (Windows 11,
 Python 3.13, CPU only), with the evidence named.
 
 ## Phase status
@@ -12,25 +12,23 @@ Python 3.13, CPU only), with the evidence named.
 | 3 | Hybrid RRF, reranking, calculator, ratios, facts service | **Done** | `tests/unit/test_retrieval_nlu_facts.py`, `test_tools_security.py`; local cross-encoder + bge-small run |
 | 4 | LangGraph agent, citations, verification, SQL guard, injection defenses | **Done** | `tests/unit/test_agent.py`, `test_llm_and_verifier.py` |
 | 5 | FastAPI, Streamlit, observability, cache, rate limiting | **Done** | `tests/unit/test_api_eval_ingest.py`; API + UI driven in a browser (comparison table, trend charts, citations, trace tabs) |
-| 6 | Evaluation, ablations, benchmarks, docs | **Done on the synthetic corpus**; real-filing run pending | `results/fixtures_smoke`, `results/fixtures_local_models`, `results/benchmarks/fixtures_local_models`, `docs/` |
+| 6 | Evaluation, ablations, benchmarks, docs | **Done** on real filings (dev + held-out) and the synthetic corpus | `results/real_*`, `results/fixtures_*`, `results/benchmarks/real_final`, `docs/evaluation-report.md` |
 
-## Verified results (synthetic corpus — harness validation only)
+## Verified results
 
-* 138 tests pass (`pytest`), including 4 PostgreSQL 17 + pgvector integration tests on PGlite; ruff lint + format clean.
-* GitHub Actions CI green: lint; tests on Python 3.12 and 3.13 against a real `pgvector/pgvector:pg17` service; Docker image build; evaluation smoke.
-* Agent 1.000 vs hybrid+rerank RAG 0.537 answer accuracy (41 questions); calculator
-  ablation −0.293 [−0.439, −0.146]; SQL-tools ablation −0.146 [−0.268, −0.049].
-* Verifier: 122/122 injected errors flagged, 0/56 false positives.
-* Retrieval (bge-small): dense Recall@5 0.898, BM25 0.775, hybrid 0.837, hybrid + cross-encoder 0.855.
-* Latency: hybrid retrieval ~20 ms P50; the cross-encoder adds ~0.8–1.3 s on CPU; cached API
-  responses ~4 ms.
+* 208 tests pass (`pytest`), including PostgreSQL 17 + pgvector integration tests on PGlite; ruff and mypy clean.
+* **Held-out questions on real filings, Claude Opus 5.5 (n=36):** agent 0.917 [0.833, 1.000], Claude + hybrid RAG
+  0.639 [0.500, 0.806], Claude alone 0.500 [0.361, 0.667]. All figures right: 22/22 vs 17/22 vs 17/22.
+* **Held-out, no LLM (n=94):** agent 0.894 [0.830, 0.957] (first scored as 0.979, before a scoring rule was corrected);
+  without SQL tools 0.383; without calculator 0.564.
+* Verifier: 771/772 injected errors flagged in rule-based answers; on Claude's drafts it removed 6 correct sentences (fixed).
+* Caveats and all tables: `docs/evaluation-report.md`.
 
 ## Not yet done / not verified
 
 | Item | Why | How to complete |
 |---|---|---|
-| Real SEC ingestion and evaluation | `SEC_USER_AGENT` must be written to `.env` by the owner (the privacy plugin blocks the assistant from writing the email) | Set it, then `python -m finintel real-run` |
-| LLM configurations (A, LLM reader, LLM planner/composer, verification ablation with an LLM) | Owner approved Opus 5.5 with a $10 cap; `ANTHROPIC_API_KEY` not yet in `.env` | Add the key; `real-run` sizes the sample from a 3-question pilot and stops within the persistent cap |
+| Known open bug: a count the filing does not give ("How many retail stores did Apple operate?") is answered with loosely related sentences | Narrative abstention is based on word coverage | Check that a "how many" answer contains a number for the asked item |
 | FinanceBench evaluation | Needs FinanceBench's fiscal years ingested (FY2015–2023) | `make financebench`, ingest those years, `evaluate --financebench ...` |
 | Docker compose stack (run) | Docker not installed on the development machine (the image itself builds in CI) | `docker compose up -d --build` |
 | Langfuse / Jaeger export | No instance running | Set Langfuse keys or `docker compose --profile observability up` |
@@ -71,3 +69,13 @@ Python 3.13, CPU only), with the evidence named.
   Intel heading variants; injection-scanner false positives fixed (11 → see `finintel rescan-security`).
 * Claude path verified against the live API (`finintel llm-check`: structured output OK, $0.0014).
 * `real-run --skip-ingest --run-name real_v1` executes the evaluation and the capped Claude run.
+
+## Evaluation repair and held-out run (fourth session)
+
+* First real run (`results/real_v1*`) was distorted by parser, planner and scoring bugs; fixed with regression tests.
+* Separate dev and held-out question sets; recorded LLM responses; scoring that does not depend on wording.
+* Held-out run on frozen code, then one scoring correction applied to all systems; both scorings published.
+* Bugs exposed by the held-out set fixed afterwards: margin-direction questions, years outside the data,
+  growth phrasing with long company names, two verifier false positives, "(dollars in millions)" units.
+* Hybrid retrieval without reranking is the default.
+* Claude spend for all runs: $9.24 of the $10 cap.

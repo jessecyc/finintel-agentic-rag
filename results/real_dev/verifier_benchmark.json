@@ -1,0 +1,27 @@
+{
+  "control": {
+    "n": 322,
+    "flagged": 0,
+    "rate": 0.0
+  },
+  "numeric_change": {
+    "n": 229,
+    "flagged": 229,
+    "rate": 1.0
+  },
+  "fabricated_citation": {
+    "n": 322,
+    "flagged": 322,
+    "rate": 1.0
+  },
+  "wrong_citation": {
+    "n": 141,
+    "flagged": 139,
+    "rate": 0.9858
+  },
+  "altered_quote": {
+    "n": 92,
+    "flagged": 92,
+    "rate": 1.0
+  }
+}

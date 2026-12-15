@@ -27,7 +27,7 @@ text), **calculated results** (formula, inputs, steps), **interpretations** (lab
 | Area | Status |
 |---|---|
 | SEC client (User-Agent, ≤5 req/s, retries honouring `Retry-After`, disk cache, offline mode) | Implemented, unit-tested with mocked HTTP |
-| Parsing (inline-XBRL HTML, PDF), 10-K/10-Q section detection, table linearization, section-aware chunking | Implemented, tested on the synthetic corpus |
+| Parsing (inline-XBRL HTML, PDF), 10-K/10-Q section detection, table linearization, section-aware chunking | Implemented, run on 40 real filings (0 failures); PDF path unit-tested only |
 | XBRL normalization (fiscal calendars, 52/53-week years, units, duplicates, amendments, restatements, point-in-time "as of") | Implemented, tested |
 | PostgreSQL + pgvector (HNSW, NUMERIC, read-only role and views) and a SQLite fallback | Tested locally on PGlite (Postgres 17 + pgvector in WASM); CI uses a `pgvector/pgvector:pg17` service |
 | BM25, dense (bge-small, CPU), RRF hybrid, cross-encoder reranking, metadata filters, query rewriting, dedup, traces | Implemented and benchmarked |
@@ -36,14 +36,14 @@ text), **calculated results** (formula, inputs, steps), **interpretations** (lab
 | Prompt-injection defenses (detection, neutralization, plan isolation, output verification) | Implemented, tested with an injected filing |
 | FastAPI (request IDs, rate limiting, caching, error contract), Streamlit UI | Implemented, tested (API) and driven in a browser (UI) |
 | OpenTelemetry tracing (console / OTLP / Langfuse OTLP endpoint) | Implemented, unit-tested; **no Langfuse or Jaeger instance was run** |
-| Claude provider (structured outputs, spending limits, refusal fallback) | Implemented, tested against a fake client; **no paid calls were made** |
-| Evaluation harness: configs A–F, 6 ablations, retrieval and verifier benchmarks, bootstrap CIs, plots | Implemented, run on the synthetic corpus |
+| Claude provider (structured outputs, spending limits, refusal fallback) | Implemented, tested against a fake client and used for the evaluation with Claude Opus 5.5 under a hard spending cap |
+| Evaluation harness: configs A–F, 6 ablations, retrieval and verifier benchmarks, bootstrap CIs, plots | Implemented, run on real filings (development and held-out questions) and on the synthetic corpus |
 | Docker, docker-compose, GitHub Actions | CI green (lint, tests on 3.12/3.13 with real Postgres+pgvector, **Docker image build**, evaluation smoke). The compose stack itself was not run (no Docker locally) |
 | AWS deployment | Reference architecture in [docs/deployment.md](docs/deployment.md); **not deployed** |
 | 10-Q / quarterly questions (incl. Q4 derived as FY − 9-month YTD), follow-up questions, SSE streaming, API-key auth, persistent spend cap | Implemented, tested |
-| Real SEC corpus results | **Pending**: set `SEC_USER_AGENT` (and optionally `ANTHROPIC_API_KEY`) in `.env`, then `python -m finintel real-run` |
+| Real SEC corpus | 8 companies, 40 filings, 9,705 chunks, 32,229 XBRL facts ingested and evaluated; see [Evaluation](#evaluation) |
 
-The test suite (138 tests, including PostgreSQL/pgvector integration tests) runs without
+The test suite (208 tests, including PostgreSQL/pgvector integration tests) runs without
 credentials or network access. **CI is green** on GitHub Actions: lint, mypy, tests on Python 3.12 and 3.13 against a real
 `pgvector/pgvector:pg17` service, the Docker image build, and an evaluation smoke run.
 
@@ -59,7 +59,7 @@ flowchart LR
   end
   CH --> DB[(PostgreSQL + pgvector<br/>chunks · embeddings · facts)]
   X --> DB
-  DB --> R[Hybrid retrieval<br/>BM25 + dense → RRF → rerank]
+  DB --> R[Hybrid retrieval<br/>BM25 + dense → RRF → optional rerank]
   DB --> F[Facts service<br/>point-in-time values]
   subgraph Agent[LangGraph agent]
     U[understand] --> PL[plan] --> EX[execute tools] --> RF[reflect] --> EX
@@ -85,14 +85,14 @@ More diagrams (sequence, data model, retrieval pipeline) are in
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[dev,ml,llm]"
 python -m finintel demo            # ingests a synthetic 3-company corpus and answers 4 questions
-pytest                             # 138 tests (integration tests need FININTEL_TEST_PG_URL or PGlite)
+pytest                             # 208 tests (integration tests need FININTEL_TEST_PG_URL or PGlite)
 ```
 
 The synthetic corpus contains **fictional companies** (Acme, Globex, Initech) in the exact
 JSON/HTML shapes SEC serves. It is served at the real SEC URLs through an HTTP mock, so the
 production ingestion code runs end to end.
 
-### 2. Real SEC data (8 companies, latest 3 fiscal years of 10-Ks)
+### 2. Real SEC data (8 companies, latest three 10-Ks and two 10-Qs each)
 
 ```bash
 cp .env.example .env               # set SEC_USER_AGENT="Your Name your.email@domain.com"
@@ -135,39 +135,42 @@ Set `FININTEL_API_KEYS=key1,key2` to require an `X-API-Key` header on `/v1/*`.
 | `make demo` | `python -m finintel demo` | offline end-to-end demo |
 | `make run` / `make ui` | `python -m finintel serve` / `ui` | API / UI |
 | `make test` | `pytest` | all tests |
-| `make dataset` | `python -m finintel build-dataset` | FinIntel-QA from XBRL ground truth |
+| `make dataset` | `python -m finintel build-dataset --variant dev` (and `holdout`) | FinIntel-QA from XBRL ground truth |
 | `make evaluate` | `python -m finintel evaluate` | configs A–F + ablations → `results/latest/` |
 | `make benchmark` | `python benchmarks/run_benchmarks.py` | latency / throughput |
 | `make setup-pglite` | `python scripts/setup_pglite.py` | local Postgres+pgvector for tests without Docker |
 | `make doctor` | `python -m finintel doctor` | check `.env`, database, models (prints yes/no only) |
-| `make real-run` | `python -m finintel real-run` | ingest → dataset → evaluation → capped Claude run → benchmarks |
+| `make real-run` | `python -m finintel real-run --variant dev` (or `holdout`) | ingest → dataset → evaluation → capped Claude run → benchmarks |
 | — | `python -m finintel llm-check` | one tiny structured-output call to Claude (opt-in) |
 
 ## Evaluation
 
-The harness answers the **same questions with every configuration**: A direct LLM, B dense
-RAG, C BM25 RAG, D hybrid RRF RAG, E hybrid + rerank RAG, F the agent, plus six agent
-ablations. It reports exact numerical accuracy, answer correctness, Recall@5/10, MRR,
-nDCG@10, citation completeness/correctness, unsupported-claim rate, abstention rates,
-tool-selection accuracy, P50/P95 latency, tokens, and cost per successful query, with 95%
-bootstrap CIs. See [docs/evaluation-report.md](docs/evaluation-report.md).
+Every configuration answers the **same questions**: A Claude alone, B dense RAG, C BM25 RAG, D hybrid RAG,
+E hybrid + rerank RAG, F the agent, plus agent ablations. Full method, caveats and all tables:
+[docs/evaluation-report.md](docs/evaluation-report.md).
 
-**Measured so far (synthetic corpus, 41 questions; harness validation, not a real-filing
-benchmark):**
+**Held-out questions on real SEC filings** (8 companies, 40 filings, 32,229 XBRL facts), Claude Opus 5.5, n=36:
 
-| | Accuracy [95% CI] |
-|---|---|
-| E. Hybrid + rerank RAG (extractive reader) | 0.537 [0.390, 0.683] |
-| F. Agent | 1.000 [1.000, 1.000] |
-| F without calculator | 0.707 [0.561, 0.854] |
-| F without SQL/XBRL tools | 0.854 [0.732, 0.951] |
+| System | Accuracy [95% CI] | All figures right | Cost per correct answer |
+|---|---|---|---|
+| A. Claude alone | 18/36 = 0.500 [0.361, 0.667] | 17/22 | $0.031 |
+| D. Claude + hybrid RAG | 23/36 = 0.639 [0.500, 0.806] | 17/22 | $0.059 |
+| **F. Agent + Claude** | **33/36 = 0.917 [0.833, 1.000]** | **22/22** | $0.051 |
 
-The citation verifier flagged 100% of injected numeric changes (45/45), wrong citations
-(10/10), fabricated citations (56/56), and altered quotes (11/11), with 0/56 false positives
-on unmodified claims. The agent scores 1.0 on the synthetic set because the corpus is clean
-and was generated by this project, so that run validates the pipeline, not its real-world
-accuracy. Real-filing numbers will replace these once `make evaluate` is run on ingested SEC
-data.
+Without any LLM (n=94), the rule-based agent scores 0.894 [0.830, 0.957]. Removing its SQL/XBRL tools
+lowers that to 0.383, and removing the calculator to 0.564.
+
+What to keep in mind:
+
+* The clearest advantage is **exact figures**: +0.227 [+0.045, +0.409] against Claude + RAG (paired 95% CI). Much of the overall gap
+  comes from risk-factor changes and restatements, whose expected answers are computed with the agent's own tools.
+  Without those and the narrative questions, the lead is 22/25 to 20/25, which could be chance.
+* Claude alone already knows many FY2024–FY2025 figures. It fails on recent quarters and cites no sources.
+* Cross-encoder reranking added about two seconds per query with no measured gain, so it is off by default.
+* Citation verification caught nearly all *injected* errors, but in the held-out run it removed 6 sentences from
+  Claude's drafts and all 6 were correct. The causes are fixed since.
+* One scoring rule was corrected after the held-out run. The correction lowered the rule-based agent from
+  0.979 to 0.894; both versions are in the report.
 
 ## Repository layout
 
