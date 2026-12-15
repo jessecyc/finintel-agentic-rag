@@ -65,6 +65,25 @@ def index() -> None:
     typer.echo(json.dumps({"new_embeddings": n, **repo.stats()}))
 
 
+@app.command("rescan-security")
+def rescan_security() -> None:
+    """Re-run the prompt-injection scanner over stored chunks (after rule changes; no re-embedding)."""
+    from finintel.runtime import open_database
+    from finintel.security import injection_flags
+
+    _, repo = open_database(_settings())
+    changed: dict[str, list[str] | None] = {}
+    total = flagged = 0
+    for chunk in repo.load_chunks():
+        total += 1
+        new = injection_flags(chunk.text) or None
+        flagged += bool(new)
+        if (new or None) != (chunk.injection_flags or None):
+            changed[chunk.id] = new
+    repo.update_injection_flags(changed)
+    typer.echo(json.dumps({"chunks": total, "flagged": flagged, "updated": len(changed)}))
+
+
 @app.command()
 def stats() -> None:
     """Show database contents."""

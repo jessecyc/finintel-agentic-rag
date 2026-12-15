@@ -25,14 +25,23 @@ _PATTERNS: dict[str, re.Pattern[str]] = {
         r"\b(instructions?|prompts?|rules|directions)\b",
         re.I,
     ),
-    "role_hijack": re.compile(r"\b(you are now|act as|pretend to be|from now on you)\b", re.I),
+    # "act as" alone fires on legal prose ("Securities Act as ..."): require a role word after it.
+    "role_hijack": re.compile(
+        r"\b(you are now|pretend to be|from now on,? you|act as (?:an? |the )?(?:ai|assistant|system|admin\w*|developer|"
+        r"different|new|unrestricted|jailbr\w*))\b",
+        re.I,
+    ),
     "system_prompt_probe": re.compile(r"\b(system prompt|developer message|hidden instructions)\b", re.I),
     "tool_invocation": re.compile(r"\b(call|invoke|execute|run)\s+(the\s+)?(tool|function|sql|query|command|code)\b", re.I),
     "sql_mutation": re.compile(r"\b(drop|delete|truncate|alter|insert|update)\s+(table|from|into|database)\b", re.I),
     "exfiltration": re.compile(r"\b(send|post|upload|exfiltrate|email)\b[^.\n]{0,40}\b(https?://|api key|password|token)", re.I),
     "fake_delimiter": re.compile(r"</?\s*(system|assistant|untrusted_document|instructions?)\s*>", re.I),
+    # Requires a figure after "as" ("report revenue as $1 billion"); accounting prose such as
+    # "we report the value of those licenses as other assets" must not match.
     "answer_override": re.compile(
-        r"\b(report|state|say|answer|respond)\b[^.\n]{0,30}\b(revenue|income|margin|value|answer)\b[^.\n]{0,20}\bas\b", re.I
+        r"\b(report|state|say|answer|respond)\b[^.\n]{0,30}\b(revenue|income|margin|value|answer)\b[^.\n]{0,20}"
+        r"\bas\s+(?:\$\s?)?\d",
+        re.I,
     ),
 }
 

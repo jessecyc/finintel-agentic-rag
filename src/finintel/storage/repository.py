@@ -242,6 +242,12 @@ class Repository:
         with self.engine.connect() as conn:
             return [_row_to_chunk(r) for r in conn.execute(q).all()]
 
+    def update_injection_flags(self, flags_by_chunk: dict[str, list[str] | None]) -> int:
+        with self.engine.begin() as conn:
+            for cid, flags in flags_by_chunk.items():
+                conn.execute(update(db.chunks).where(db.chunks.c.id == cid).values(injection_flags=flags or None))
+        return len(flags_by_chunk)
+
     def count_chunks(self) -> int:
         with self.engine.connect() as conn:
             return int(conn.execute(select(func.count()).select_from(db.chunks)).scalar() or 0)
