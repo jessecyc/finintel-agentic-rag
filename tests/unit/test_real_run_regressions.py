@@ -423,3 +423,50 @@ def test_profitability_answer_without_a_conclusion_is_wrong():
     assert not answer_correct(item, _resp(facts=[fact], claims=[level]))
     assert answer_correct(item, _resp(facts=[fact], claims=[level], interpretations=["Operating margin expanded."]))
     assert not answer_correct(item, _resp(facts=[fact], claims=[level], interpretations=["Operating margin contracted."]))
+
+
+# ----------------------------------------------------------------------------- exposed by the held-out questions
+def test_margin_direction_question_is_answered_with_the_prior_year(runtime):
+    question = "Acme's sales changed in fiscal 2024. Did operating margin improve along with revenue growth?"
+    r = build_system("agent", runtime).answer(question)
+    assert r.intent == "profitability_analysis"
+    assert {(c.metric, c.fiscal_year) for c in r.calculations} >= {("operating_margin", 2024), ("operating_margin", 2023)}
+    assert margin_direction("\n".join(r.interpretations)) in ("up", "down")
+    assert r.verification["passed"]
+
+
+def test_gross_margin_direction_question_compares_two_years(runtime):
+    r = build_system("agent", runtime).answer("Did Acme's gross margin improve in fiscal 2024?")
+    assert {c.fiscal_year for c in r.calculations if c.metric == "gross_margin"} == {2023, 2024}
+
+
+def test_change_in_a_company_with_a_long_name_is_growth():
+    from finintel.nlu import _match_metrics
+
+    assert _match_metrics("What was the year-over-year change in Texas Instruments Incorporated's revenue in FY2024?") == [
+        "revenue_growth"
+    ]
+    assert _match_metrics("What was Texas Instruments's revenue in FY2024?") == ["revenue"]
+    assert _match_metrics("What was the increase in headcount and what was Qualcomm's revenue in FY2025?") == ["revenue"]
+
+
+@pytest.mark.parametrize("year", ["fiscal 1998", "FY98", "1998", "fiscal 2055"])
+def test_a_year_outside_the_data_is_never_replaced_by_another_year(runtime, year):
+    r = build_system("agent", runtime).answer(f"How much revenue did Acme bring in during {year}?")
+    assert r.abstained and not r.facts
+
+
+def test_verifier_accepts_table_figures_whose_units_are_stated_elsewhere(runtime):
+    cit = Citation(id="doc:x", number=1, kind="document", label="10-K")
+
+    def unsupported(text, source):
+        claim = Claim(text=text, citation_ids=["doc:x"], kind="fact")
+        return Verifier(runtime.repo).verify([claim], [cit], [], {"doc:x": source})[1].unsupported
+
+    row = "Research and development | 2025: $9,042 | 2024: $8,893"
+    assert not unsupported("R&D expense was $9,042 million in fiscal 2025.", row)
+    assert unsupported("R&D expense was $9,442 million in fiscal 2025.", row)
+    assert unsupported("R&D expense was $9,042 million in fiscal 2025.", "(In thousands)\n" + row)  # contradicts the source
+    assert not unsupported(
+        "Recent 10-Qs state that prior year amounts were reclassified.", "Prior year amounts were reclassified."
+    )

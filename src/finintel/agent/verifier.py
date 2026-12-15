@@ -32,7 +32,7 @@ _PCT_ABS_TOL = Decimal("0.051")  # percentage points
 _PARAPHRASE_MIN_COVERAGE = 0.6
 _REL_TOL = Decimal("0.006")  # displayed amounts are rounded to 3-4 significant digits
 _FY_LABEL = re.compile(
-    r"\b(?:FY|Q[1-4])\s?\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|\[\d+\]|\b\d{1,2}-[KQ](?:/A)?\b|\b(?:Item|Note|Part)\s+\d+[A-C]?\b",
+    r"\b(?:FY|Q[1-4])\s?\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|\[\d+\]|\b\d{1,2}-[KQ]s?(?:/A)?\b|\b(?:Item|Note|Part)\s+\d+[A-C]?\b",
     re.I,
 )
 
@@ -112,6 +112,10 @@ def _evidence_values(
                 vals.append((num, "abs"))
                 if scale != 1:
                     vals.append((num * scale, "abs"))
+                elif num >= 1000 or num != num.to_integral_value():
+                    # The passage shows "9,042" without stating units (they are elsewhere in the
+                    # filing): "$9,042 million" matches its digits and contradicts nothing it says.
+                    vals += [(num * s, "abs") for s in (Decimal(10) ** 3, Decimal(10) ** 6)]
     return vals
 
 

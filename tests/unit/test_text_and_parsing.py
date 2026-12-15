@@ -299,3 +299,13 @@ def test_document_wide_units_label_tables_that_do_not_state_their_own():
     first, second = [b for b in parse_html(html) if b.kind == "table"]
     assert first.text.startswith("[Amounts in millions]") and first.scale == "millions"
     assert "millions" not in second.text
+
+
+@pytest.mark.parametrize("unit", ["(dollars in millions)", "($ in millions)", "(in millions)"])
+def test_units_in_the_sentence_before_a_table_are_attached(unit):
+    html = (
+        f"<html><body><p>The following table shows net sales {unit}:</p>"
+        "<table><tr><td></td><td>2025</td></tr><tr><td>Mac</td><td>$33,708</td></tr></table></body></html>"
+    )
+    table = next(b for b in parse_html(html) if b.kind == "table")
+    assert table.scale == "millions" and "[Amounts in millions]" in table.text

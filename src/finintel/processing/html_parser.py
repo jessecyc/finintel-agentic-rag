@@ -52,7 +52,7 @@ LEAF_BLOCK_TAGS = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockq
 _HIDDEN_STYLE = re.compile(r"display\s*:\s*none", re.I)
 _BOLD_STYLE = re.compile(r"font-weight\s*:\s*(bold|[6-9]00)", re.I)
 _NUMERIC_CELL = re.compile(r"^\(?-?\$?\s*\d[\d,]*(\.\d+)?\)?%?$|^[—–-]+$")
-_SCALE_RE = re.compile(r"\(\s*in\s+(millions|thousands|billions)", re.I)
+_SCALE_RE = re.compile(r"\(\s*(?:\$|(?:u\.?s\.? )?dollars|amounts|tabular amounts)?\s*in\s+(millions|thousands|billions)", re.I)
 # Units stated once for the whole document: "All dollar amounts in the tables are stated in millions".
 _DOCUMENT_SCALE_RE = re.compile(
     r"\bamounts\b[^.]{0,80}\btables\b[^.]{0,80}\b(?:stated|presented|expressed|shown|are)\s+in\s+(millions|thousands|billions)",

@@ -440,6 +440,18 @@ def compose(
                     m_now, m_prev = lookup_value(t, "operating_margin", fy), lookup_value(t, "operating_margin", fy - 1)
                     if g_rev is None or m_now is None or m_prev is None:
                         continue
+                    # The comparison rests on last year's margin, so state and cite it (this also puts it
+                    # in the evidence an LLM composer receives).
+                    prior = value_item(t, "operating_margin", fy - 1)
+                    if prior is not None:
+                        claims.append(
+                            Claim(
+                                text=f"{name(t)}'s operating margin for {pl(t, fy - 1)} was {prior[0]}"
+                                " (deterministic calculation from reported figures).",
+                                citation_ids=[prior[1]],
+                                kind="calculation" if not prior[1].startswith("doc:") else "document",
+                            )
+                        )
                     change = evaluate("now - prev", {"now": m_now, "prev": m_prev}).result
                     pp = f"{float(change) * 100:+.2f} percentage points"
                     if g_rev > 0 and change > 0:

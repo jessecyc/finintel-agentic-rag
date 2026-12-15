@@ -11,11 +11,21 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
-from finintel.financial.metrics import BASE_METRICS, DERIVED_METRICS, GROWTH_WORDS
+from finintel.financial.metrics import BASE_METRICS, DERIVED_METRICS, GROWTH_WORDS, MARGIN_KEYS
 from finintel.ingestion.filings import COMPANY_ALIASES
 
 _NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
-_YEAR_RE = re.compile(r"\b(?:fy|fiscal(?:\s+year)?)\s*'?(\d{4}|\d{2})\b|\b(20[0-3]\d)\b", re.I)
+_YEAR_RE = re.compile(r"\b(?:fy|fiscal(?:\s+year)?)\s*'?(\d{4}|\d{2})\b|\b(19[5-9]\d|20[0-9]\d)\b", re.I)
+# "the change in Texas Instruments's revenue": the growth word may be a long company name away.
+_CHANGE_IN_RE = re.compile(
+    r"\b(?:growth|increase|decrease|decline|change|rise|drop|fall)\s+(?:in|of)\s+(?:(?!(?:and|or|what|was|were|is)\b)[\w&.'’-]+\s+){0,6}$",
+    re.I,
+)
+_DIRECTION_RE = re.compile(
+    r"\b(?:improv|expand|widen|narrow|deteriorat|contract|compress|shrink|shrank|squeez|better|worse)\w*|\b(?:go|went|gone)\s+(?:up|down)\b"
+    r"|\b(?:did|has|have|does|is|was)\b[^?]*\bmargins?\b[^?]*\b(?:rise|risen|rising|fall|fallen|falling|increase|decrease|decline)\w*",
+    re.I,
+)
 _RANGE_RE = re.compile(
     r"\b(?:from\s+)?(?:fy|fiscal(?:\s+year)?)?\s*(20[0-3]\d)\s*(?:-|–|to|through)\s*(?:fy|fiscal(?:\s+year)?)?\s*(20[0-3]\d)\b",
     re.I,
@@ -231,7 +241,9 @@ def _match_metrics(q: str) -> list[str]:
     out: list[str] = []
     for pos, key in found:
         window = lowered[max(0, pos - 25) : pos + 40]
-        is_growth = any(w in window for w in GROWTH_WORDS) and key in BASE_METRICS
+        is_growth = key in BASE_METRICS and (
+            any(w in window for w in GROWTH_WORDS) or bool(_CHANGE_IN_RE.search(lowered[max(0, pos - 90) : pos]))
+        )
         k = f"{key}_growth" if is_growth and "margin" not in key else key
         if k not in out:
             out.append(k)
@@ -289,8 +301,9 @@ def extract_entities(question: str, registry: CompanyRegistry) -> QueryEntities:
             raw = m.group(1) or m.group(2)
             y = int(raw)
             if y < 100:
-                y += 2000
-            if 2000 <= y <= 2039 and y not in ents.fiscal_years:
+                y += 1900 if y >= 50 else 2000
+            # Keep years the corpus cannot cover: the answer must say so, not use another year.
+            if 1950 <= y <= 2099 and y not in ents.fiscal_years:
                 ents.fiscal_years.append(y)
     rel = _RELATIVE_RE.search(question)
     if rel and not ents.fiscal_years:
@@ -422,8 +435,15 @@ def _classify(question: str, q: str, ents: QueryEntities, registry: CompanyRegis
         return QueryAnalysis(question, "narrative", ents, "no quantitative metric requested; answer from filing text")
     if re.search(r"\btranslat|\boperating leverage\b|\bconvert(ed)? into\b|\bled to (higher|better)\b", q):
         return QueryAnalysis(question, "profitability_analysis", ents, "relates growth to profitability")
+    margins = [m for m in ents.metrics if m in MARGIN_KEYS]
+    asks_direction = bool(margins) and n_companies == 1 and bool(_DIRECTION_RE.search(q))
+    if asks_direction and "operating_margin" in margins:
+        return QueryAnalysis(question, "profitability_analysis", ents, "asks whether operating margin improved")
     if n_companies >= 2:
         return QueryAnalysis(question, "comparison", ents, f"{n_companies} companies requested")
+    if asks_direction and len(ents.fiscal_years) == 1 and not ents.fiscal_quarter:
+        ents.fiscal_years = [ents.fiscal_years[0] - 1, ents.fiscal_years[0]]
+        return QueryAnalysis(question, "trend", ents, "asks whether a margin changed; compared with the prior year")
     if any(m.endswith("_growth") for m in ents.metrics) or len(ents.fiscal_years) >= 2 or ents.relative_years:
         return QueryAnalysis(question, "trend", ents, "multi-period metric request")
     if any(m in DERIVED_METRICS for m in ents.metrics):
