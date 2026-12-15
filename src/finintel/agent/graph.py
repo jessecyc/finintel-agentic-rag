@@ -49,7 +49,7 @@ from finintel.financial.facts_service import MetricSeries
 from finintel.financial.metrics import BASE_METRICS, DERIVED_METRICS, metric_label
 from finintel.llm.providers import LLM, LLMUsage
 from finintel.logging_utils import get_logger
-from finintel.nlu import CompanyRegistry, QueryAnalysis, classify
+from finintel.nlu import CompanyRegistry, PreviousTurn, QueryAnalysis, classify
 from finintel.observability import span
 from finintel.processing.text import estimate_tokens
 
@@ -77,6 +77,7 @@ class AgentContext:
     extra_unavailable: list[str] = field(default_factory=list)
     planner: str = "deterministic"
     composer: str = "deterministic"
+    previous: PreviousTurn | None = None
 
     def time_left(self) -> float:
         return self.deadline - time.perf_counter()
@@ -120,20 +121,39 @@ class FinancialAgent:
         g.add_edge("finalize", END)
         return g.compile()
 
-    def run(self, question: str, options: AgentOptions | None = None) -> tuple[AgentContext, list[dict]]:
+    def _context(self, question: str, options: AgentOptions | None, previous: PreviousTurn | None) -> AgentContext:
         options = options or AgentOptions()
         now = time.perf_counter()
-        ctx = AgentContext(
+        return AgentContext(
             question=question,
             options=options,
             started=now,
             deadline=now + self.settings.agent_timeout_seconds,
             llm=self.llm if options.use_llm else None,
+            previous=previous,
         )
+
+    def run(
+        self, question: str, options: AgentOptions | None = None, previous: PreviousTurn | None = None
+    ) -> tuple[AgentContext, list[dict]]:
+        ctx = self._context(question, options, previous)
         limit = 4 * self.settings.agent_max_steps + 10
         with span("agent.run", {"agent.question_chars": len(question)}):
             final = self.graph.invoke({"ctx": ctx, "trace": []}, config={"recursion_limit": limit})
         return final["ctx"], final["trace"]
+
+    def stream(self, question: str, options: AgentOptions | None = None, previous: PreviousTurn | None = None):  # type: ignore[no-untyped-def]
+        """Yield ("node", event) after each graph node, then ("done", (ctx, trace))."""
+        ctx = self._context(question, options, previous)
+        limit = 4 * self.settings.agent_max_steps + 10
+        trace: list[dict] = []
+        with span("agent.stream", {"agent.question_chars": len(question)}):
+            for update in self.graph.stream({"ctx": ctx, "trace": []}, config={"recursion_limit": limit}, stream_mode="updates"):
+                for _node, delta in update.items():
+                    for event in (delta or {}).get("trace", []):
+                        trace.append(event)
+                        yield "node", event
+        yield "done", (ctx, trace)
 
     # ------------------------------------------------------------------ nodes
     def understand(self, state: AgentState) -> dict:
@@ -141,7 +161,7 @@ class FinancialAgent:
         ctx = state["ctx"]
         with span("agent.understand"):
             registry = CompanyRegistry(self.tools.repo.list_companies())
-            analysis = classify(ctx.question, registry)
+            analysis = classify(ctx.question, registry, ctx.previous)
             ctx.analysis = analysis
             if analysis.entities.unknown_company_mentions and analysis.intent != "out_of_scope":
                 ctx.extra_unavailable.append(
@@ -507,22 +527,85 @@ def _jsonable(args: dict) -> dict:
     return out
 
 
+class ConversationStore:
+    """Previous-turn memory for follow-up questions, keyed by conversation id.
+
+    Backed by the response-cache interface, so it is in-process by default and shared across
+    API replicas when the cache backend is Redis.
+    """
+
+    def __init__(self, cache: Any | None = None, ttl_seconds: int = 3600):
+        from finintel.cache import MemoryCache
+
+        self.cache = cache or MemoryCache(max_items=2048)
+        self.ttl = ttl_seconds
+
+    def get(self, conversation_id: str | None) -> PreviousTurn | None:
+        if not conversation_id:
+            return None
+        raw = self.cache.get(f"conv:{conversation_id}")
+        return PreviousTurn.from_dict(raw) if raw else None
+
+    def put(self, conversation_id: str | None, analysis: QueryAnalysis) -> None:
+        if conversation_id and analysis.intent != "out_of_scope":
+            turn = PreviousTurn(analysis.retrieval_question or analysis.question, analysis.intent, analysis.entities)
+            self.cache.set(f"conv:{conversation_id}", turn.to_dict(), self.ttl)
+
+
 class AgentService:
     """Facade: run the agent and build the API response."""
 
-    def __init__(self, settings: Settings, tools: ToolRegistry, llm: LLM | None = None):
+    def __init__(
+        self, settings: Settings, tools: ToolRegistry, llm: LLM | None = None, conversations: ConversationStore | None = None
+    ):
         self.settings = settings
         self.agent = FinancialAgent(settings, tools, llm)
+        self.conversations = conversations or ConversationStore()
 
-    def answer(self, question: str, options: AgentOptions | None = None, *, request_id: str | None = None) -> AnswerResponse:
+    def answer(
+        self,
+        question: str,
+        options: AgentOptions | None = None,
+        *,
+        request_id: str | None = None,
+        conversation_id: str | None = None,
+    ) -> AnswerResponse:
         started = time.perf_counter()
-        ctx, trace = self.agent.run(question, options)
+        ctx, trace = self.agent.run(question, options, self.conversations.get(conversation_id))
+        self.conversations.put(conversation_id, ctx.analysis)
+        return self._response(question, ctx, trace, started, request_id, conversation_id)
+
+    def stream(
+        self,
+        question: str,
+        options: AgentOptions | None = None,
+        *,
+        request_id: str | None = None,
+        conversation_id: str | None = None,
+    ):  # type: ignore[no-untyped-def]
+        """Yield progress events per graph node, then the final ``AnswerResponse``."""
+        started = time.perf_counter()
+        for kind, payload in self.agent.stream(question, options, self.conversations.get(conversation_id)):
+            if kind == "node":
+                yield {"type": "node", **payload}
+            else:
+                ctx, trace = payload
+                self.conversations.put(conversation_id, ctx.analysis)
+                yield {"type": "answer", "response": self._response(question, ctx, trace, started, request_id, conversation_id)}
+
+    def _response(
+        self,
+        question: str,
+        ctx: AgentContext,
+        trace: list[dict],
+        started: float,
+        request_id: str | None,
+        conversation_id: str | None,
+    ) -> AnswerResponse:
         comp = ctx.composition
         assert comp is not None and ctx.analysis is not None
         evidence = sorted(ctx.evidence.chunks.values(), key=lambda s: -s.score)
-        context_tokens = sum(estimate_tokens(s.chunk.indexed_text) for s in evidence) + sum(
-            40 for _ in ctx.evidence.metric_values
-        )
+        context_tokens = sum(estimate_tokens(s.chunk.indexed_text) for s in evidence) + 40 * len(ctx.evidence.metric_values)
         return AnswerResponse(
             question=question,
             system="agent",
@@ -552,6 +635,8 @@ class AgentService:
                 "llm": getattr(ctx.llm, "model", None) if ctx.llm else "deterministic",
                 "notes": ctx.notes,
                 "scope": _scope_dict(ctx.scope),
+                "conversation_id": conversation_id,
+                "inherited_from_previous_turn": ctx.analysis.inherited,
             },
         )
 

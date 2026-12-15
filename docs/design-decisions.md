@@ -118,3 +118,23 @@ outputs, an explicit `effort`, and the server-side refusal fallback.
 
 **D20. Redis only where shared state is needed.** The response cache and rate-limit counters
 must be shared across API replicas. Single-process development uses in-memory backends.
+
+## Added later
+
+**D21. Q4 is derived, not assumed.** Companies seldom tag a standalone fourth quarter. The facts
+service computes Q4 = FY − nine-month YTD with the Decimal calculator, flags the value as
+derived, and cites both inputs. Mixing annual and quarterly periods in one question is not
+supported (one period per company per question).
+
+**D22. Deterministic follow-ups.** Conversation memory stores the previous turn's entities, not
+free text. A short follow-up inherits only what it lacks, which keeps follow-ups explainable
+(inherited fields appear in the trace) and works without an LLM. The store uses the cache
+interface, so it is shared across API replicas when Redis is configured.
+
+**D23. Spend cap enforced across processes.** The ledger is a small JSON file re-read before
+every call. That is enough for a single-host evaluation budget; a multi-host deployment would
+use Redis `INCRBYFLOAT` or the provider's organization-level spend limits.
+
+**D24. SSE rather than WebSockets for progress.** Progress is one-way (server → client), and
+SSE works through standard HTTP proxies with no extra protocol. LangGraph's
+`stream_mode="updates"` yields once per node, so each SSE event is one agent step.

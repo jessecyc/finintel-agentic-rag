@@ -210,6 +210,7 @@ class AnthropicLLM:
             )
         self.settings = settings
         self.ledger = ledger
+        self.use_fallbacks = settings.llm_refusal_fallback
         self.name = "anthropic"
         self.model = settings.llm_model
         if client is None:
@@ -251,9 +252,19 @@ class AnthropicLLM:
         )
         started = time.perf_counter()
         try:
-            if self.settings.llm_refusal_fallback:
-                resp = self.client.beta.messages.create(**kwargs, betas=["server-side-fallback-2026-07-01"], fallbacks="default")
-            else:
+            try:
+                if self.use_fallbacks:
+                    resp = self.client.beta.messages.create(
+                        **kwargs, betas=["server-side-fallback-2026-07-01"], fallbacks="default"
+                    )
+                else:
+                    resp = self.client.messages.create(**kwargs)
+            except anthropic.BadRequestError as exc:
+                # Accounts/platforms without the refusal-fallback beta: retry once without it.
+                if not (self.use_fallbacks and "fallback" in str(exc.message).lower()):
+                    raise
+                log.warning("refusal_fallback_unavailable", extra={"model": self.model})
+                self.use_fallbacks = False
                 resp = self.client.messages.create(**kwargs)
         except anthropic.RateLimitError as exc:
             raise UpstreamRateLimited("Claude API rate limited after retries") from exc

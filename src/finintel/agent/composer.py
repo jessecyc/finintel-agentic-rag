@@ -455,7 +455,12 @@ def compose(
         ranked = sorted(ev.chunks.values(), key=lambda s: (-s.score, -(s.chunk.fiscal_year or 0)))
         company_terms = narrative_drop_terms(analysis, scope.tickers, companies)
         for sent, sc in _best_sentences(
-            analysis.question, ranked, 4, company_terms, idf=idf, min_coverage=NARRATIVE_MIN_COVERAGE if idf else 0.0
+            analysis.retrieval_question or analysis.question,
+            ranked,
+            4,
+            company_terms,
+            idf=idf,
+            min_coverage=NARRATIVE_MIN_COVERAGE if idf else 0.0,
         ):
             cid = _chunk_citation(reg, sc, sent)
             claims.append(Claim(text=sent, citation_ids=[cid], kind="document", quote=sent))

@@ -128,6 +128,9 @@ def build_dataset(
     typer.echo(json.dumps({"path": str(out), "n": len(items), "by_category": counts}, indent=2))
 
 
+LLM_CONFIGS = ["A_direct_llm", "E_rag_hybrid_rerank", "F_agent", "F-no_verification"]
+
+
 @app.command()
 def evaluate(
     dataset: Annotated[Path, typer.Option(help="Dataset JSONL")] = Path("evaluations/datasets/finintel_qa.jsonl"),
@@ -136,24 +139,216 @@ def evaluate(
     ablations: Annotated[bool, typer.Option(help="Include ablation configurations")] = True,
     financebench: Annotated[Path | None, typer.Option(help="FinanceBench JSONL to add (filtered to corpus)")] = None,
     note: Annotated[str | None, typer.Option(help="Note written into the report header")] = None,
+    configs: Annotated[str | None, typer.Option(help="Comma-separated config names, e.g. A_direct_llm,F_agent")] = None,
+    limit: Annotated[int | None, typer.Option(help="Stratified sample of N questions (cost control)")] = None,
+    retrieval: Annotated[bool, typer.Option(help="Run the retrieval benchmark")] = True,
 ) -> None:
     """Run systems A-F (+ ablations), retrieval and verifier benchmarks; write results/."""
-    from finintel.evaluation.dataset import load_dataset, load_financebench
+    from finintel.evaluation.dataset import load_dataset, load_financebench, stratified_sample
     from finintel.evaluation.runner import run_evaluation
     from finintel.runtime import build_runtime
 
     s = _settings()
     rt = build_runtime(s)
     items = load_dataset(dataset)
+    if limit:
+        items = stratified_sample(items, limit)
     if financebench is not None:
         companies = {c["ticker"]: c["name"] for c in rt.repo.list_companies()}
         items += load_financebench(financebench, companies)
     out = out or Path("results") / run_name
     res = run_evaluation(
-        rt, items, out, run_name=run_name, llm=rt.llm, dataset_path=dataset, include_ablations=ablations, note=note
+        rt,
+        items,
+        out,
+        run_name=run_name,
+        llm=rt.llm,
+        dataset_path=dataset,
+        include_ablations=ablations,
+        note=note,
+        config_names=[c.strip() for c in configs.split(",")] if configs else None,
+        include_retrieval=retrieval,
     )
     typer.echo((out / "report.md").read_text(encoding="utf-8"))
     typer.echo(f"\nWrote {out} in {res['meta']['seconds']} s")
+
+
+@app.command()
+def doctor() -> None:
+    """Check configuration and environment. Prints only yes/no, never secret values."""
+    import platform
+    import shutil
+
+    from finintel import __version__
+    from finintel.llm.providers import SpendLedger
+
+    s = _settings()
+    checks: list[tuple[str, bool, str]] = []
+    env = Path(".env")
+    checks.append((".env file present", env.exists(), str(env.resolve())))
+    ua = s.sec_user_agent
+    checks.append(("SEC_USER_AGENT set with a contact email", bool(ua) and "@" in ua, "required for real SEC downloads"))
+    checks.append(
+        (
+            "SEC_USER_AGENT is not a placeholder",
+            bool(ua) and not s.sec_user_agent_is_placeholder(),
+            "example.com/example.org addresses are treated as placeholders",
+        )
+    )
+    key = s.anthropic_api_key.get_secret_value() if s.anthropic_api_key else ""
+    checks.append(("ANTHROPIC_API_KEY present", len(key) > 20, "needed only for paid Claude runs"))
+    ledger = SpendLedger(s.max_cost_usd_total, path=s.data_dir / "llm_spend.json")
+    checks.append(
+        (
+            "Claude spend within cap",
+            ledger.spent_usd <= s.max_cost_usd_total,
+            f"spent ${ledger.spent_usd:.4f} of ${s.max_cost_usd_total:.2f} (data/llm_spend.json)",
+        )
+    )
+    try:
+        from finintel.runtime import open_database
+
+        engine, repo = open_database(s)
+        st = repo.stats()
+        checks.append(("database reachable", True, f"{engine.dialect.name}: {st}"))
+    except Exception as exc:  # report, keep going
+        checks.append(("database reachable", False, type(exc).__name__))
+    models = s.model_cache_dir or Path("data/models")
+    checks.append(("local model cache", models.exists() and any(models.iterdir()), str(models)))
+    checks.append(("Node.js (PGlite tests)", shutil.which("node") is not None, "optional"))
+    checks.append(("Docker", shutil.which("docker") is not None, "optional: docker compose stack"))
+    typer.echo(f"FinIntel {__version__} · Python {platform.python_version()}")
+    for name, ok, note in checks:
+        typer.echo(f"  [{'ok' if ok else '--'}] {name:<42} {note}")
+
+
+@app.command("llm-check")
+def llm_check() -> None:
+    """One small structured-output call to Claude (opt-in; costs well under $0.01)."""
+    from pydantic import BaseModel
+
+    from finintel.llm.providers import get_llm
+
+    class Ping(BaseModel):
+        ok: bool
+        model_family: str
+
+    s = _settings(llm_provider="anthropic")
+    llm = get_llm(s)
+    assert llm is not None
+    out, usage = llm.complete_json(
+        system="Reply with JSON only.", prompt="Set ok=true and model_family to your model family.", schema=Ping, max_tokens=1000
+    )
+    typer.echo(
+        json.dumps(
+            {
+                "ok": out.ok,
+                "model": usage.model,
+                "input_tokens": usage.input_tokens,
+                "output_tokens": usage.output_tokens,
+                "cost_usd": round(usage.cost_usd, 6),
+                "refusal_fallback_beta": getattr(llm, "use_fallbacks", None),
+            }
+        )
+    )
+
+
+@app.command("real-run")
+def real_run(
+    run_name: Annotated[str, typer.Option(help="Results directory name")] = "real_v1",
+    llm: Annotated[bool, typer.Option(help="Also run the paid Claude configurations (capped)")] = True,
+    llm_questions: Annotated[int, typer.Option(help="Max questions for the Claude run (stratified)")] = 30,
+    skip_ingest: Annotated[bool, typer.Option(help="Reuse the already-ingested database")] = False,
+    fixtures: Annotated[Path | None, typer.Option(help="Use the synthetic corpus instead of SEC (pipeline test)")] = None,
+    benchmark: Annotated[bool, typer.Option(help="Run latency benchmarks at the end")] = True,
+) -> None:
+    """End-to-end real-data run: ingest -> dataset -> deterministic eval -> (Claude eval) -> benchmarks."""
+    import subprocess
+
+    from finintel.evaluation.dataset import DatasetBuilder, load_dataset, save_dataset, stratified_sample
+    from finintel.evaluation.runner import run_evaluation
+    from finintel.llm.providers import SpendLedger, get_llm
+    from finintel.runtime import build_runtime
+    from finintel.runtime import ingest as do_ingest
+
+    s = _settings()
+    if fixtures is not None:
+        s = s.model_copy(update={"tickers": ["ACME", "GLBX", "INIT"]})
+        do_ingest(s, fixture_root=fixtures)
+        skip_ingest = True
+    if not skip_ingest:
+        if not s.sec_user_agent or "@" not in s.sec_user_agent:
+            raise typer.BadParameter("Set SEC_USER_AGENT in .env first (see `python -m finintel doctor`).")
+        typer.echo("[1/5] ingesting SEC filings ...")
+        stats = do_ingest(s)
+        typer.echo(json.dumps({k: v for k, v in stats.to_dict().items() if k != "errors"}, default=str))
+        if stats.errors:
+            typer.echo(f"  {len(stats.errors)} error(s): {json.dumps(stats.errors[:5], default=str)}")
+    typer.echo("[2/5] building FinIntel-QA from XBRL ground truth ...")
+    rt = build_runtime(s, use_configured_llm=False)
+    ds_path = Path("evaluations/datasets/finintel_qa.jsonl" if fixtures is None else "evaluations/datasets/fixtures_qa.jsonl")
+    save_dataset(DatasetBuilder(rt.repo, rt.facts).build(), ds_path)
+    items = load_dataset(ds_path)
+    typer.echo(f"  {len(items)} questions")
+    typer.echo("[3/5] deterministic evaluation (configs A-F + ablations) ...")
+    run_evaluation(
+        rt,
+        items,
+        Path("results") / run_name,
+        run_name=run_name,
+        llm=None,
+        dataset_path=ds_path,
+        note="Real SEC filings; deterministic mode (no LLM); local CPU models.",
+    )
+    if llm:
+        key = s.anthropic_api_key.get_secret_value() if s.anthropic_api_key else ""
+        if len(key) < 20:
+            typer.echo("[4/5] skipped Claude run: ANTHROPIC_API_KEY not set")
+        else:
+            ls = s.model_copy(update={"llm_provider": "anthropic", "allow_paid_apis": True})
+            ledger = SpendLedger(ls.max_cost_usd_total, path=ls.data_dir / "llm_spend.json")
+            remaining = ls.max_cost_usd_total - ledger.spent_usd
+            # Pilot on 3 questions to measure real cost per question, then size the sample to the budget.
+            client = get_llm(ls)
+            rt_llm = build_runtime(ls, llm=client)
+            pilot = stratified_sample(items, 3, seed=1)
+            before = SpendLedger(ls.max_cost_usd_total, path=ls.data_dir / "llm_spend.json").spent_usd
+            run_evaluation(
+                rt_llm,
+                pilot,
+                Path("results") / f"{run_name}_llm_pilot",
+                run_name=f"{run_name}_llm_pilot",
+                llm=client,
+                dataset_path=ds_path,
+                config_names=LLM_CONFIGS,
+                include_retrieval=False,
+                note="Pilot for cost sizing.",
+            )
+            spent_pilot = SpendLedger(ls.max_cost_usd_total, path=ls.data_dir / "llm_spend.json").spent_usd - before
+            per_q = max(spent_pilot / 3, 1e-6)
+            remaining = ls.max_cost_usd_total - (before + spent_pilot)
+            n = int(min(llm_questions, 0.8 * remaining / per_q))
+            typer.echo(
+                f"[4/5] Claude run: pilot ${spent_pilot:.4f} (${per_q:.4f}/question); ${remaining:.2f} left -> {n} questions"
+            )
+            if n >= 5:
+                sample = stratified_sample(items, n, seed=2)
+                run_evaluation(
+                    rt_llm,
+                    sample,
+                    Path("results") / f"{run_name}_llm",
+                    run_name=f"{run_name}_llm",
+                    llm=client,
+                    dataset_path=ds_path,
+                    config_names=LLM_CONFIGS,
+                    include_retrieval=False,
+                    note=f"Real SEC filings; Claude {ls.llm_model} (effort {ls.llm_effort}); "
+                    f"{n}-question stratified sample; spend capped at ${ls.max_cost_usd_total:.2f}.",
+                )
+    if benchmark:
+        typer.echo("[5/5] latency benchmarks ...")
+        subprocess.call([sys.executable, "benchmarks/run_benchmarks.py", "--name", run_name, "--repeats", "3"])
+    typer.echo(f"Done. See results/{run_name}/report.md")
 
 
 @app.command()

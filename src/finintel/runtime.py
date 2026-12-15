@@ -7,7 +7,7 @@ from pathlib import Path
 
 from sqlalchemy.engine import Engine
 
-from finintel.agent.graph import AgentService
+from finintel.agent.graph import AgentService, ConversationStore
 from finintel.agent.tools import ToolRegistry
 from finintel.config import Settings
 from finintel.embeddings.providers import Embedder, get_embedder
@@ -82,6 +82,7 @@ class Runtime:
     tools: ToolRegistry
     agent: AgentService
     llm: LLM | None
+    conversations: ConversationStore
 
     def refresh(self) -> None:
         """Rebuild in-memory indexes after new ingestion."""
@@ -89,7 +90,7 @@ class Runtime:
             self.settings, self.repo, embedder=self.retrieval.embedder, reranker=self.retrieval._reranker
         )
         self.tools = ToolRegistry(self.settings, self.repo, self.retrieval, self.facts, self.readonly_engine)
-        self.agent = AgentService(self.settings, self.tools, self.llm)
+        self.agent = AgentService(self.settings, self.tools, self.llm, self.conversations)
 
 
 def build_runtime(
@@ -108,8 +109,9 @@ def build_runtime(
     tools = ToolRegistry(settings, repo, retrieval, facts, ro)
     if llm is None and use_configured_llm:
         llm = get_llm(settings)
-    agent = AgentService(settings, tools, llm)
-    return Runtime(settings, engine, ro, repo, retrieval, facts, tools, agent, llm)
+    conversations = ConversationStore()
+    agent = AgentService(settings, tools, llm, conversations)
+    return Runtime(settings, engine, ro, repo, retrieval, facts, tools, agent, llm, conversations)
 
 
 def ingest(

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 
 import altair as alt
 import httpx
@@ -48,9 +49,32 @@ def api_available() -> bool:
         return False
 
 
-def run_query(payload: dict, use_api: bool) -> dict:
+def _headers() -> dict:
+    key = os.environ.get("FININTEL_UI_API_KEY")
+    return {"X-API-Key": key} if key else {}
+
+
+def run_query(payload: dict, use_api: bool, on_step=None) -> dict:  # type: ignore[no-untyped-def]
+    """Run a question. For the agent, progress events are passed to ``on_step`` as they happen."""
     if use_api:
-        r = httpx.post(f"{API_URL}/v1/query", json=payload, timeout=180)
+        if payload["system"] == "agent":
+            with httpx.stream("POST", f"{API_URL}/v1/query/stream", json=payload, headers=_headers(), timeout=180) as r:
+                if r.status_code >= 400:
+                    raise RuntimeError(r.read().decode())
+                event = None
+                for line in r.iter_lines():
+                    if line.startswith("event: "):
+                        event = line.removeprefix("event: ")
+                    elif line.startswith("data: "):
+                        data = json.loads(line.removeprefix("data: "))
+                        if event == "node" and on_step:
+                            on_step(data)
+                        elif event == "answer":
+                            return data
+                        elif event == "error":
+                            raise RuntimeError(json.dumps(data))
+            raise RuntimeError("stream ended without an answer")
+        r = httpx.post(f"{API_URL}/v1/query", json=payload, headers=_headers(), timeout=180)
         if r.status_code >= 400:
             raise RuntimeError(json.dumps(r.json().get("error", r.text)))
         return r.json()
@@ -66,6 +90,12 @@ def run_query(payload: dict, use_api: bool) -> dict:
         retrieval_mode=payload["retrieval_mode"],
     )
     system = build_system(payload["system"], rt, llm=rt.llm, options=opts)
+    if payload["system"] == "agent":
+        for event in system.stream(payload["question"], conversation_id=payload.get("conversation_id")):
+            if event["type"] == "node" and on_step:
+                on_step(event)
+            elif event["type"] == "answer":
+                return event["response"].model_dump(mode="json")
     filters = RetrievalFilters(tickers=payload.get("tickers") or None, fiscal_years=payload.get("fiscal_years") or None)
     return system.answer(payload["question"], filters=filters).model_dump(mode="json")
 
@@ -108,7 +138,14 @@ fiscal_years = [int(y) for y in years_txt.split(",") if y.strip().isdigit()]
 st.title("Financial question answering over SEC filings")
 ex = st.selectbox("Examples", ["—", *EXAMPLES])
 question = st.text_area("Question", value="" if ex == "—" else ex, height=80)
-go = st.button("Ask", type="primary", disabled=not question.strip())
+if "conversation_id" not in st.session_state:
+    st.session_state["conversation_id"] = uuid.uuid4().hex[:16]
+b1, b2 = st.columns([1, 5])
+go = b1.button("Ask", type="primary", disabled=not question.strip())
+if b2.button("New conversation", help="Follow-ups such as 'What about AMD?' reuse the previous question's metrics and years"):
+    st.session_state["conversation_id"] = uuid.uuid4().hex[:16]
+    st.session_state.pop("resp", None)
+st.caption(f"Conversation `{st.session_state['conversation_id']}` — the agent remembers the previous question for follow-ups.")
 
 if go:
     payload = {
@@ -122,11 +159,32 @@ if go:
         "fiscal_years": fiscal_years or None,
         "llm_provider": provider if provider != "mock" else None,
         "llm_model": model,
+        "conversation_id": st.session_state["conversation_id"] if system == "agent" else None,
     }
-    with st.spinner("Thinking…"):
+    with st.status("Running…", expanded=system == "agent") as status:
+
+        def on_step(ev: dict) -> None:
+            detail = ev.get("detail") or {}
+            extra = ""
+            if ev["node"] == "understand":
+                extra = f" — intent **{detail.get('intent')}**" + (
+                    f", inherited {detail.get('inherited')}" if detail.get("inherited") else ""
+                )
+            elif ev["node"] == "plan":
+                extra = f" — {len(detail.get('steps', []))} tool call(s) planned ({detail.get('planner')})"
+            elif ev["node"] == "execute":
+                extra = f" — {detail.get('executed')} executed"
+            elif ev["node"] == "reflect" and detail.get("follow_ups"):
+                extra = f" — follow-ups: {', '.join(detail['follow_ups'][:4])}"
+            elif ev["node"] == "verify":
+                extra = f" — passed={detail.get('passed')}, removed={detail.get('removed')}"
+            status.write(f"`{ev['node']}` ({ev['latency_ms']:.0f} ms){extra}")
+
         try:
-            st.session_state["resp"] = run_query(payload, use_api)
+            st.session_state["resp"] = run_query(payload, use_api, on_step)
+            status.update(label="Done", state="complete", expanded=False)
         except Exception as exc:  # show the classified error instead of a stack trace
+            status.update(label="Failed", state="error")
             st.error(f"Request failed: {exc}")
 
 resp = st.session_state.get("resp")

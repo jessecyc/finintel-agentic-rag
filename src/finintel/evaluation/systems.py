@@ -397,12 +397,20 @@ class AgentSystem:
     def __init__(self, runtime: Any, llm: LLM | None, options: AgentOptions | None = None, name: str = "agent"):
         self.name = name
         self.options = options or AgentOptions()
-        self.service = AgentService(runtime.settings, runtime.tools, llm)
+        self.service = AgentService(runtime.settings, runtime.tools, llm, getattr(runtime, "conversations", None))
 
-    def answer(self, question: str, *, filters: RetrievalFilters | None = None) -> AnswerResponse:
-        resp = self.service.answer(question, self.options)
+    def answer(
+        self, question: str, *, filters: RetrievalFilters | None = None, conversation_id: str | None = None
+    ) -> AnswerResponse:
+        resp = self.service.answer(question, self.options, conversation_id=conversation_id)
         resp.system = self.name
         return resp
+
+    def stream(self, question: str, *, conversation_id: str | None = None):  # type: ignore[no-untyped-def]
+        for event in self.service.stream(question, self.options, conversation_id=conversation_id):
+            if event["type"] == "answer":
+                event["response"].system = self.name
+            yield event
 
 
 def build_system(name: str, runtime: Any, *, llm: LLM | None = None, options: AgentOptions | None = None) -> System:

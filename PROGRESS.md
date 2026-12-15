@@ -16,10 +16,11 @@ Python 3.13, CPU only), with the evidence named.
 
 ## Verified results (synthetic corpus — harness validation only)
 
-* 127 tests pass (`pytest`), including 4 PostgreSQL 17 + pgvector integration tests on PGlite; line coverage 86% (UI excluded); ruff lint + format clean.
-* Agent 1.000 vs hybrid+rerank RAG 0.579 answer accuracy (38 questions); calculator
-  ablation −0.316 [−0.474, −0.184].
-* Verifier: 116/116 injected errors flagged, 0/53 false positives.
+* 138 tests pass (`pytest`), including 4 PostgreSQL 17 + pgvector integration tests on PGlite; ruff lint + format clean.
+* GitHub Actions CI green: lint; tests on Python 3.12 and 3.13 against a real `pgvector/pgvector:pg17` service; Docker image build; evaluation smoke.
+* Agent 1.000 vs hybrid+rerank RAG 0.537 answer accuracy (41 questions); calculator
+  ablation −0.293 [−0.439, −0.146]; SQL-tools ablation −0.146 [−0.268, −0.049].
+* Verifier: 122/122 injected errors flagged, 0/56 false positives.
 * Retrieval (bge-small): dense Recall@5 0.898, BM25 0.775, hybrid 0.837, hybrid + cross-encoder 0.855.
 * Latency: hybrid retrieval ~20 ms P50; the cross-encoder adds ~0.8–1.3 s on CPU; cached API
   responses ~4 ms.
@@ -28,11 +29,10 @@ Python 3.13, CPU only), with the evidence named.
 
 | Item | Why | How to complete |
 |---|---|---|
-| Real SEC ingestion and evaluation | Development-time SEC download needed the owner's approval of the SEC contact identity (User-Agent) | Set `SEC_USER_AGENT`, then `make ingest-demo && make dataset && make evaluate` |
-| LLM configurations (A, LLM readers, LLM planner/composer, verification ablation with an LLM) | No paid API enabled (by design: opt-in) | `FININTEL_LLM_PROVIDER=anthropic`, `FININTEL_ALLOW_PAID_APIS=true`, set budgets |
+| Real SEC ingestion and evaluation | `SEC_USER_AGENT` must be written to `.env` by the owner (the privacy plugin blocks the assistant from writing the email) | Set it, then `python -m finintel real-run` |
+| LLM configurations (A, LLM reader, LLM planner/composer, verification ablation with an LLM) | Owner approved Opus 5.5 with a $10 cap; `ANTHROPIC_API_KEY` not yet in `.env` | Add the key; `real-run` sizes the sample from a 3-question pilot and stops within the persistent cap |
 | FinanceBench evaluation | Needs FinanceBench's fiscal years ingested (FY2015–2023) | `make financebench`, ingest those years, `evaluate --financebench ...` |
-| Docker image and compose stack | Docker not installed on the development machine | `docker compose up -d --build`; CI builds the image |
-| GitHub Actions | Repository not pushed | Push to GitHub |
+| Docker compose stack (run) | Docker not installed on the development machine (the image itself builds in CI) | `docker compose up -d --build` |
 | Langfuse / Jaeger export | No instance running | Set Langfuse keys or `docker compose --profile observability up` |
 | AWS | Reference architecture only | `docs/deployment.md` §6 |
 
@@ -52,3 +52,14 @@ Python 3.13, CPU only), with the evidence named.
    exact-match check.
 8. PGlite and PgBouncer incompatibilities (prepared statements, large pipelined batches,
    pooled connections) → three database settings.
+
+## Added in the second session
+
+* Quarterly (10-Q) questions: `fiscal_period` throughout facts → tools → agent → scoring; Q4 derived as
+  FY − nine-month YTD when not tagged; latest-10-Q selection (`FININTEL_TENQ_QUARTERS_BACK`).
+* Follow-up questions (`conversation_id`): short follow-ups inherit companies/metrics/period from the
+  previous turn; risk/conflict follow-ups keep their task type; unknown companies never inherit.
+* `POST /v1/query/stream` (SSE per agent step), UI live progress, optional API-key auth.
+* Persistent spending cap (`data/llm_spend.json`), explicit Anthropic base URL, refusal-fallback retry.
+* `finintel doctor`, `finintel llm-check`, `finintel real-run`; evaluation `--configs/--limit`.
+* Published to https://github.com/jessecyc/finintel-agentic-rag (CI green).

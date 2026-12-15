@@ -8,7 +8,7 @@ ifeq ($(OS),Windows_NT)
 endif
 RUN := $(BIN)/python -m finintel
 
-.PHONY: help setup setup-pglite lint format test test-unit test-integration ingest-demo ingest-fixtures demo index \
+.PHONY: help setup setup-pglite doctor real-run lint format test test-unit test-integration ingest-demo ingest-fixtures demo index \
         run ui up down dataset evaluate evaluate-fixtures benchmark financebench clean
 
 help:
@@ -21,6 +21,12 @@ setup: ## Create the virtualenv and install the package with dev + local-model e
 
 setup-pglite: ## Install the PGlite (Postgres+pgvector in WASM) test server used by integration tests without Docker
 	$(BIN)/python scripts/setup_pglite.py
+
+doctor: ## Check .env, database, models (prints yes/no only)
+	$(RUN) doctor
+
+real-run: ## Real SEC data: ingest -> dataset -> evaluation -> capped Claude run -> benchmarks
+	$(RUN) real-run --run-name real_v1
 
 lint: ## Ruff lint + format check
 	$(BIN)/ruff check src tests scripts benchmarks

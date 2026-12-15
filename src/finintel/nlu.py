@@ -77,9 +77,16 @@ class QueryAnalysis:
     intent: str
     entities: QueryEntities
     rationale: str
+    inherited: list[str] = field(default_factory=list)  # entity types taken from the previous turn
+    retrieval_question: str | None = None  # text to retrieve with (follow-ups reuse the previous question)
 
     def to_dict(self) -> dict:
-        return {"intent": self.intent, "entities": self.entities.to_dict(), "rationale": self.rationale}
+        return {
+            "intent": self.intent,
+            "entities": self.entities.to_dict(),
+            "rationale": self.rationale,
+            "inherited": self.inherited,
+        }
 
 
 class CompanyRegistry:
@@ -317,9 +324,86 @@ def extract_entities(question: str, registry: CompanyRegistry) -> QueryEntities:
     return ents
 
 
-def classify(question: str, registry: CompanyRegistry) -> QueryAnalysis:
+@dataclass
+class PreviousTurn:
+    """What a follow-up question may inherit from the previous turn of a conversation."""
+
+    question: str
+    intent: str
+    entities: QueryEntities
+
+    def to_dict(self) -> dict:
+        return {"question": self.question, "intent": self.intent, "entities": self.entities.to_dict()}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> PreviousTurn:
+        e = dict(d["entities"])
+        e["as_of"] = date.fromisoformat(e["as_of"]) if e.get("as_of") else None
+        e["sector_sics"] = set(e.get("sector_sics") or [])
+        return cls(d["question"], d["intent"], QueryEntities(**e))
+
+
+_FOLLOWUP_MAX_WORDS = 12
+
+
+def merge_followup(question: str, ents: QueryEntities, prev: PreviousTurn | None) -> list[str]:
+    """Fill entity types a short follow-up leaves out ("What about AMD?", "And in fiscal 2023?").
+
+    Only short questions inherit, and a new unknown company is never replaced by an old one.
+    Returns the list of inherited entity types (shown in the trace).
+    """
+    if prev is None or len(question.split()) > _FOLLOWUP_MAX_WORDS:
+        return []
+    inherited: list[str] = []
+    has_company = bool(ents.tickers or ents.sector_sics or ents.all_companies)
+    if not has_company and not ents.unknown_company_mentions and (prev.entities.tickers or prev.entities.sector_sics):
+        ents.tickers = list(prev.entities.tickers)
+        ents.sector_sics = set(prev.entities.sector_sics)
+        inherited.append("companies")
+    if not ents.metrics and prev.entities.metrics and not ents.section_keys:
+        ents.metrics = list(prev.entities.metrics)
+        inherited.append("metrics")
+    if not (ents.fiscal_years or ents.relative_years or ents.fiscal_quarter or ents.latest_quarter):
+        if (
+            prev.entities.fiscal_years
+            or prev.entities.relative_years
+            or prev.entities.fiscal_quarter
+            or prev.entities.latest_quarter
+        ):
+            ents.fiscal_years = list(prev.entities.fiscal_years)
+            ents.relative_years = prev.entities.relative_years
+            ents.fiscal_quarter = prev.entities.fiscal_quarter
+            ents.latest_quarter = prev.entities.latest_quarter
+            inherited.append("period")
+    if not ents.section_keys and prev.entities.section_keys and "metrics" not in inherited and not ents.metrics:
+        ents.section_keys = list(prev.entities.section_keys)
+        inherited.append("sections")
+    return inherited
+
+
+def classify(question: str, registry: CompanyRegistry, previous: PreviousTurn | None = None) -> QueryAnalysis:
     ents = extract_entities(question, registry)
+    inherited = merge_followup(question, ents, previous)
     q = question.lower()
+    # A follow-up such as "What about Intel?" keeps the previous task type when it adds no new topic.
+    if (
+        previous is not None
+        and "companies" not in inherited
+        and not ents.metrics
+        and len(question.split()) <= _FOLLOWUP_MAX_WORDS
+    ):
+        if previous.intent in ("risk_change", "conflict_check", "narrative"):
+            q = previous.question.lower()
+            if previous.intent == "narrative":
+                ents.section_keys = ents.section_keys or list(previous.entities.section_keys)
+    analysis = _classify(question, q, ents, registry)
+    analysis.inherited = inherited
+    if previous is not None and analysis.intent == "narrative" and not ents.metrics and q != question.lower():
+        analysis.retrieval_question = previous.question
+    return analysis
+
+
+def _classify(question: str, q: str, ents: QueryEntities, registry: CompanyRegistry) -> QueryAnalysis:
     n_companies = len(ents.tickers) or (len(registry.tickers_for_sics(ents.sector_sics)) if ents.sector_sics else 0)
     if ents.all_companies:
         n_companies = len(registry.companies)

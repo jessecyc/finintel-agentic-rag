@@ -14,7 +14,14 @@ python -m finintel serve --port 8000 & python -m finintel ui
 
 The UI runs in-process if the API is unreachable.
 
-## 2. Real SEC data, local (written; needs your SEC identity)
+## 2. Real SEC data, local (needs your SEC identity in `.env`)
+
+```bash
+python -m finintel doctor      # confirms SEC_USER_AGENT / ANTHROPIC_API_KEY are set (yes/no only)
+python -m finintel real-run    # ingest -> dataset -> eval -> capped Claude run -> benchmarks -> results/real_v1*
+```
+
+Manual equivalent:
 
 ```bash
 export SEC_USER_AGENT="Your Name your.email@domain.com"
@@ -37,7 +44,7 @@ PGlite runs a single shared session, so the tests use `db_prepared_statements=fa
 `db_null_pool=true`, and `db_insert_batch_size=16`. Use the same first two settings behind
 PgBouncer in transaction-pooling mode.
 
-## 4. Docker Compose (written; Docker was not available on the development machine)
+## 4. Docker Compose (image verified by CI; the compose stack was not run because Docker is not installed on the development machine)
 
 ```bash
 cp .env.example .env    # set SEC_USER_AGENT
@@ -53,11 +60,12 @@ docker compose --profile observability up -d jaeger     # traces at http://local
   and Redis for the cache and rate limits.
 * The image runs as a non-root user and has a `/health` healthcheck.
 
-## 5. CI (written; runs on GitHub)
+## 5. CI (verified: green on GitHub)
 
 `.github/workflows/ci.yml`: ruff lint/format; pytest on Python 3.12 and 3.13 with a
 `pgvector/pgvector:pg17` service (`FININTEL_TEST_PG_URL`); an evaluation smoke job (demo →
 dataset → evaluate, results uploaded as an artifact); Docker build. No secrets are needed.
+First run on https://github.com/jessecyc/finintel-agentic-rag/actions passed every job.
 
 ## 6. AWS reference architecture (reference, not deployed)
 
@@ -98,3 +106,6 @@ flowchart LR
 | `FININTEL_RATE_LIMIT_PER_MINUTE` | 60 | per client (`X-API-Client` header or IP) |
 | `FININTEL_SQL_STATEMENT_TIMEOUT_MS` | 3000 | SQL tool timeout |
 | `FININTEL_RETRIEVAL_CANDIDATE_K` | 40 | candidates sent to the reranker (the main latency knob) |
+| `FININTEL_API_KEYS` | (empty) | comma-separated keys; when set, `/v1/*` requires `X-API-Key` |
+| `FININTEL_TENQ_QUARTERS_BACK` | 2 | most recent 10-Qs to ingest when `10-Q` is in `FININTEL_FORM_TYPES` |
+| `FININTEL_DB_PREPARED_STATEMENTS` / `FININTEL_DB_NULL_POOL` | true / false | set false / true behind PgBouncer |

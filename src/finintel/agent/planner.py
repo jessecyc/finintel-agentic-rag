@@ -244,7 +244,7 @@ def deterministic_plan(analysis: QueryAnalysis, scope: ResolvedScope, options: A
             PlannedStep(
                 "search_documents",
                 {
-                    "query": analysis.question,
+                    "query": analysis.retrieval_question or analysis.question,
                     "tickers": scope.tickers or None,
                     "fiscal_years": ents.fiscal_years or None,
                     "section_keys": ents.section_keys or None,

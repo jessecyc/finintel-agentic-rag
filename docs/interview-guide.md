@@ -63,7 +63,7 @@ questions. The agent decomposes the question (one metric call per company and me
 uses structured data where it exists, computes with code, and loops when evidence is missing
 (fallback to text when a fact is absent). The cost is more moving parts, more latency (P50
 7.8 ms vs 6.1 ms deterministically; much more with LLM calls), and the need for budgets. On
-the synthetic set the RAG baseline scored 0.579 and the agent 1.0. The gap came mostly from
+the synthetic set the RAG baseline scored 0.537 and the agent 1.0. The gap came mostly from
 calculations, trends, and conflicts, which the RAG reader cannot do without a calculator.
 
 ### BM25 vs embeddings
@@ -102,7 +102,7 @@ keeps the XBRL value, no SQL runs, and the flagged chunk is never quoted.
 
 ### Latency and cost optimization
 Deterministic paths for supported intents (no LLM tokens). Structured facts instead of long
-contexts: the agent's estimated context was 483 tokens vs about 1,500 for RAG top-k in the
+contexts: the agent's estimated context was 470 tokens vs about 1,500 for RAG top-k in the
 synthetic run. Response caching (cached API P50 about 4 ms vs 140 ms uncached in the
 benchmark). Filter before rerank, tune candidate_k, and use a cheaper model for planning.
 Hard USD budgets per query.
@@ -130,7 +130,7 @@ and cost per successful query as SLOs.
 1. **Why not let the LLM compute ratios?** LLMs make arithmetic and unit errors, and the
    errors look plausible. The calculator is exact (`Decimal`), auditable (expression,
    inputs, steps), and re-verifiable. The no-calculator ablation dropped accuracy from 1.000
-   to 0.684 on the synthetic set.
+   to 0.707 on the synthetic set.
 2. **How do you know a fact's fiscal year?** From its period end date and the company's
    `fiscalYearEnd`, with a 10-day tolerance for 52/53-week years. The filing's `fy` field
    is only used as a sanity check (`xbrl.py`, `FiscalCalendar`).
@@ -216,8 +216,8 @@ and cost per successful query as SLOs.
     `Revenue | Jan 28, 2024: $15,960 | Jan 29, 2023: $10,870`, so every value carries its
     column header. `$` and `)` cells are merged, and scale ("in millions") is detected and
     prefixed.
-29. **What did the ablations show?** On synthetic data: removing the calculator cost 0.316
-    accuracy (CI excludes 0); removing SQL tools cost 0.079 (CI touches 0); retrieval mode
+29. **What did the ablations show?** On synthetic data: removing the calculator cost 0.293
+    accuracy and removing SQL tools cost 0.146 (both CIs exclude 0); retrieval mode
     didn't matter for the agent because structured tools carry the numeric questions.
     Verification showed no effect because the deterministic composer never makes
     unsupported claims. Measuring it needs an LLM composer.
@@ -225,6 +225,22 @@ and cost per successful query as SLOs.
     narrative answers calibrated against a small human-labelled set; FinanceBench on
     ingested years; 10-Q quarterly questions; learned query routing; OpenSearch BM25 at
     scale.
+
+31. **Why derive Q4 instead of reading it?** Most companies never tag a standalone fourth
+    quarter: the 10-K reports the year and the Q3 10-Q reports nine months year-to-date. The
+    facts service computes Q4 = FY − 9M YTD with the Decimal calculator, marks the value as
+    derived, and cites both inputs (`facts_service.py`).
+32. **How do follow-up questions work without an LLM?** The service stores the previous turn's
+    entities per `conversation_id` (memory or Redis). A short follow-up inherits only the entity
+    types it lacks (companies, metrics, period); a new unknown company never inherits, and
+    risk/conflict follow-ups keep their task type. The inherited fields are shown in the trace.
+33. **How does streaming work?** LangGraph's `stream(stream_mode="updates")` yields after each
+    node; the API turns each trace event into an SSE `node` event and finishes with an `answer`
+    event, which the UI renders as live progress.
+34. **How do you stop a $10 budget from being exceeded across several evaluation runs?** The
+    spend ledger persists to `data/llm_spend.json`, is re-read before every call, and every
+    call's worst-case cost is checked first. `real-run` pilots 3 questions to measure the actual
+    cost per question, then sizes the sample to 80% of the remaining budget.
 
 ## Defending each keyword (where it lives)
 

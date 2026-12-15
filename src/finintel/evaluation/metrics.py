@@ -21,12 +21,12 @@ def value_matches(pred: float, gold: float, unit: str) -> bool:
     return abs(pred - gold) / abs(gold) <= USD_REL_TOL
 
 
-def predicted_values(resp: AnswerResponse) -> dict[tuple[str, str, int], float]:
-    out: dict[tuple[str, str, int], float] = {}
+def predicted_values(resp: AnswerResponse) -> dict[tuple[str, str, int, str], float]:
+    out: dict[tuple[str, str, int, str], float] = {}
     for f in resp.facts:
-        out.setdefault((f.ticker, f.metric, f.fiscal_year), f.value)
+        out.setdefault((f.ticker, f.metric, f.fiscal_year, f.fiscal_period), f.value)
     for c in resp.calculations:
-        out[(c.ticker, c.metric, c.fiscal_year)] = c.value
+        out[(c.ticker, c.metric, c.fiscal_year, c.fiscal_period)] = c.value
     return out
 
 
@@ -34,7 +34,7 @@ def score_values(resp: AnswerResponse, expected: Sequence[ExpectedValue]) -> tup
     preds = predicted_values(resp)
     correct = 0
     for e in expected:
-        p = preds.get((e.ticker, e.metric, e.fiscal_year))
+        p = preds.get((e.ticker, e.metric, e.fiscal_year, e.fiscal_period))
         if p is not None and value_matches(p, e.value, e.unit):
             correct += 1
     return correct, len(expected)

@@ -87,7 +87,17 @@ def test_metric_functions():
 def test_dataset_builder_and_mini_evaluation(runtime, tmp_path):
     items = DatasetBuilder(runtime.repo, runtime.facts, seed=1).build(max_per_category=3)
     cats = {i.category for i in items}
-    assert {"metric_lookup", "calculation", "comparison", "trend", "narrative", "risk_change", "conflict", "unanswerable"} <= cats
+    assert {
+        "metric_lookup",
+        "calculation",
+        "comparison",
+        "trend",
+        "quarterly",
+        "narrative",
+        "risk_change",
+        "conflict",
+        "unanswerable",
+    } <= cats
     path = tmp_path / "ds.jsonl"
     save_dataset(items, path)
     loaded = load_dataset(path)

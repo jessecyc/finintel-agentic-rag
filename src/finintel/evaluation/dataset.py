@@ -47,6 +47,7 @@ class ExpectedValue:
     fiscal_year: int
     value: float
     unit: str
+    fiscal_period: str = "FY"
 
 
 @dataclass
@@ -69,6 +70,24 @@ class EvalItem:
         d = dict(d)
         d["expected_values"] = [ExpectedValue(**v) for v in d.get("expected_values", [])]
         return cls(**d)
+
+
+def stratified_sample(items: list[EvalItem], n: int, seed: int = 0) -> list[EvalItem]:
+    """Deterministic sample of ``n`` items keeping every category represented (round-robin)."""
+    if n >= len(items):
+        return list(items)
+    rng = random.Random(seed)
+    by_cat: dict[str, list[EvalItem]] = {}
+    for it in items:
+        by_cat.setdefault(it.category, []).append(it)
+    for lst in by_cat.values():
+        rng.shuffle(lst)
+    out: list[EvalItem] = []
+    while len(out) < n:
+        for cat in sorted(by_cat):
+            if by_cat[cat] and len(out) < n:
+                out.append(by_cat[cat].pop())
+    return sorted(out, key=lambda i: i.id)
 
 
 def save_dataset(items: list[EvalItem], path: Path) -> None:
@@ -324,6 +343,42 @@ class DatasetBuilder:
                 relevance={"type": "numeric", "items": [self._rel_numeric(t, "revenue", fy, g.inputs[0].value)]},
             )
             bump("profitability")
+        # --- quarterly (10-Q) facts and year-over-year quarterly growth
+        for t in tickers:
+            if not room("quarterly"):
+                break
+            latest = self.facts.latest_quarter(t)
+            if latest is None:
+                continue
+            fy, q = latest
+            mv = self.facts.get_metric(t, "revenue", [fy], fiscal_period=q).values.get(fy)
+            if mv is None:
+                continue
+            self.add(
+                question=f"What was {self._name(t)}'s revenue in {q} of fiscal {fy}?",
+                category="quarterly",
+                answerable=True,
+                expected_values=[ExpectedValue(t, "revenue", fy, float(mv.value), "USD", q)],
+                expected_tools=["get_financial_metric"],
+                relevance={"type": "numeric", "items": [self._rel_numeric(t, "revenue", fy, mv.value)]},
+                provenance={"concept": mv.concept, "accession": mv.accession, "derived_from": mv.derived_from},
+            )
+            bump("quarterly")
+            try:
+                g = self.facts.growth(t, "revenue", fy, fiscal_period=q)
+            except FinIntelError:
+                continue
+            if room("quarterly"):
+                self.add(
+                    question=f"How much did {self._name(t)}'s revenue grow year over year in {q} of fiscal {fy}?",
+                    category="quarterly",
+                    answerable=True,
+                    expected_values=[ExpectedValue(t, "revenue_growth", fy, float(g.value), "ratio", q)],
+                    expected_tools=["get_financial_metric", "calculate"],
+                    relevance={"type": "numeric", "items": [self._rel_numeric(t, "revenue", fy, mv.value)]},
+                    provenance={"formula": g.calculation.expression},
+                )
+                bump("quarterly")
         # --- narrative
         for t in tickers:
             years = self._years_with_filings(t)

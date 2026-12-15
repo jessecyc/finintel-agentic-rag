@@ -2,12 +2,12 @@
 
 > **Read this first.** All numbers below were produced by `python -m finintel evaluate` and
 > are copied from `results/<run>/report.md`. So far they come from the **synthetic fixture
-> corpus** (three fictional companies, 38 questions). That run validates the harness, the
+> corpus** (three fictional companies, 41 questions). That run validates the harness, the
 > metrics, and the relative behaviour of components; it is **not** evidence of accuracy on
 > real SEC filings. The real-filing evaluation (8 companies, `make ingest-demo && make
-> dataset && make evaluate`) has not been run yet: development-time SEC downloads were
-> pending the repository owner's approval of the SEC contact identity. No LLM configuration
-> (system A, or LLM readers and composers) has been run: no paid API was enabled.
+> dataset && make evaluate`, or `python -m finintel real-run`) has not been run yet: it needs the
+> owner's SEC contact in `.env`. The Claude configurations (approved: Opus 5.5, $10 cap) need
+> `ANTHROPIC_API_KEY` in `.env`; none have been run yet.
 
 ## 1. Methodology
 
@@ -15,7 +15,7 @@
 * **FinIntel-QA** (`evaluations/datasets/*.jsonl`, generator in `evaluation/dataset.py`).
   Ground truth comes from XBRL facts, independent of the text pipeline being evaluated.
   Categories: metric lookup, calculation (margins, free cash flow), trend (YoY growth),
-  comparison, profitability analysis, narrative, risk-factor changes, conflicts/restatements,
+  comparison, profitability analysis, quarterly (10-Q, incl. derived Q4), narrative, risk-factor changes, conflicts/restatements,
   and unanswerable (company not in corpus, future year, forecast, out of domain, metric not
   disclosed). Provenance (concepts, accession numbers) is stored per item.
 * **FinanceBench** open-source sample (150 questions; Hugging Face card: CC BY-NC 4.0),
@@ -63,25 +63,25 @@ filing text. Unmodified claims are the false-positive control.
 
 ## 2. Results: synthetic corpus, deterministic mode (`results/fixtures_smoke/`)
 
-Hashing embeddings and a lexical reranker (no model downloads); 38 questions.
+Hashing embeddings and a lexical reranker (no model downloads); 41 questions.
 
 | Config | Accuracy [95% CI] | Numeric acc. | Abstain (unans.) | False abstain | Unsupported | P50 ms | Context tokens |
 |---|---|---|---|---|---|---|---|
-| B dense RAG | 0.553 [0.395, 0.711] | 0.520 | 1.000 | 0.531 | 0.000 | 3.0 | 1316 |
-| C BM25 RAG | 0.579 [0.421, 0.737] | 0.520 | 1.000 | 0.500 | 0.000 | 3.3 | 1476 |
-| D hybrid RAG | 0.579 [0.421, 0.737] | 0.520 | 1.000 | 0.500 | 0.000 | 3.5 | 1438 |
-| E hybrid + rerank RAG | 0.579 [0.421, 0.737] | 0.520 | 1.000 | 0.500 | 0.000 | 6.1 | 1568 |
-| **F agent** | **1.000 [1.000, 1.000]** | 1.000 | 1.000 | 0.000 | 0.000 | 7.8 | 483 |
+| B dense RAG | 0.512 [0.366, 0.658] | 0.464 | 1.000 | 0.486 | 0.000 | 2.8 | 1302 |
+| C BM25 RAG | 0.537 [0.390, 0.683] | 0.464 | 1.000 | 0.457 | 0.000 | 3.0 | 1455 |
+| D hybrid RAG | 0.537 [0.390, 0.683] | 0.464 | 1.000 | 0.457 | 0.000 | 2.9 | 1421 |
+| E hybrid + rerank RAG | 0.537 [0.390, 0.683] | 0.464 | 1.000 | 0.457 | 0.000 | 4.3 | 1554 |
+| **F agent** | **1.000 [1.000, 1.000]** | 1.000 | 1.000 | 0.000 | 0.000 | 6.1 | 470 |
 
 Ablations (paired bootstrap vs. F):
 
 | Ablation | Accuracy | Δ [95% CI] | Reading |
 |---|---|---|---|
-| no SQL/XBRL tools | 0.921 | −0.079 [−0.184, 0.000] | numbers read from tables still work on clean synthetic HTML; conflict detection is lost |
-| no calculator | 0.684 | −0.316 [−0.474, −0.184] | derived metrics answered only when stated in text |
+| no SQL/XBRL tools | 0.854 | −0.146 [−0.268, −0.049] | numbers read from tables mostly work on clean synthetic HTML; conflict detection and quarterly Q4 are lost |
+| no calculator | 0.707 | −0.293 [−0.439, −0.146] | derived metrics answered only when stated in text |
 | no verification | 1.000 | 0.000 | the deterministic composer produces no unsupported claims, so the effect needs an LLM composer (see §4) |
 | dense-only / no rerank | 1.000 | 0.000 | structured tools make the agent insensitive to retrieval mode on this corpus |
-| E (RAG) vs F | 0.579 | −0.421 [−0.579, −0.263] | decomposition + structured tools + calculator |
+| E (RAG) vs F | 0.537 | −0.463 [−0.610, −0.317] | decomposition + structured tools + calculator (and no quarter-column reading in the extractive reader) |
 
 Retrieval (k = 10, n = 31 labelled questions):
 
@@ -94,8 +94,9 @@ Retrieval (k = 10, n = 31 labelled questions):
 | … without inferred filters | 0.528 [0.452, 0.612] | 0.793 | 0.890 | 0.708 |
 | … without query rewriting | 0.766 [0.683, 0.852] | 0.882 | 0.895 | 0.794 |
 
-Verifier benchmark: numeric change 42/42 flagged, wrong citation 10/10, fabricated citation
-53/53, altered quote 11/11; **false positives 0/53**.
+Verifier benchmark: numeric change 45/45 flagged, wrong citation 10/10, fabricated citation
+56/56, altered quote 11/11; **false positives 0/56**. Limitation: labels added by tools around
+a quote (e.g. "New risk factor:") are produced by the diff tool and are not re-verified.
 
 ## 3. Results: synthetic corpus, local CPU models (`results/fixtures_local_models/`)
 
@@ -109,8 +110,8 @@ Verifier benchmark: numeric change 42/42 flagged, wrong citation 10/10, fabricat
 | hybrid + cross-encoder | 0.855 [0.789, 0.923] | 0.914 | 0.916 | 0.855 | 844.5 |
 | … without inferred filters | 0.726 [0.646, 0.809] | 0.941 | 0.916 | 0.808 | 1810.1 |
 
-Answer accuracy matches §2 (B–E 0.579, F 1.000). The E configuration's P50 latency rises to
-912 ms because of the cross-encoder.
+Answer accuracy matches §2 (B–E 0.537, F 1.000). The E configuration's P50 latency rises to
+780 ms because of the cross-encoder.
 
 **Observations (synthetic data only):**
 1. With a real embedding model, dense retrieval beats BM25 on Recall@5 (0.898 vs 0.775). The
@@ -127,7 +128,7 @@ Answer accuracy matches §2 (B–E 0.579, F 1.000). The E configuration's P50 la
 | Gap | Command |
 |---|---|
 | Real SEC filings (8 companies, ~24 10-Ks) | `make ingest-demo && make dataset && make evaluate` |
-| Direct-LLM baseline (A), LLM readers for B–E, LLM planner/composer for F | set `FININTEL_LLM_PROVIDER=anthropic`, `FININTEL_ALLOW_PAID_APIS=true`, budgets; `make evaluate` |
+| Direct-LLM baseline (A), LLM reader (E), LLM planner/composer (F), verification ablation | add `ANTHROPIC_API_KEY` to `.env`; `python -m finintel real-run` runs `A_direct_llm, E_rag_hybrid_rerank, F_agent, F-no_verification` on a budget-sized stratified sample (persistent $10 cap) |
 | Verification ablation with an LLM composer (unsupported-claim rate with vs without verification) | same as above; compare `F_agent` vs `F-no_verification` |
 | FinanceBench | `make financebench`, ingest its fiscal years, `python -m finintel evaluate --financebench evaluations/external/financebench_open_source.jsonl` |
 

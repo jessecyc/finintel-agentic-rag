@@ -17,12 +17,14 @@ limiting, response caching, and a uniform error contract from ``finintel.errors`
 
 from __future__ import annotations
 
+import hmac
+import json
 import time
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from finintel import __version__
@@ -55,6 +57,9 @@ class QueryRequest(BaseModel):
     llm_provider: Literal["mock", "anthropic"] | None = None
     llm_model: str | None = None
     use_cache: bool = True
+    conversation_id: str | None = Field(
+        default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$", description="Enables follow-up questions (agent only)"
+    )
 
 
 class SearchRequest(BaseModel):
@@ -95,6 +100,23 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None,
         token = request_id_var.set(rid)
         started = time.perf_counter()
         try:
+            if request.url.path.startswith("/v1/") and settings.api_keys:
+                supplied = request.headers.get("x-api-key", "")
+                if not any(hmac.compare_digest(supplied, k) for k in settings.api_keys):
+                    resp = JSONResponse(
+                        {
+                            "error": {
+                                "category": "security",
+                                "code": "unauthorized",
+                                "message": "Missing or invalid API key",
+                                "retryable": False,
+                            },
+                            "request_id": rid,
+                        },
+                        status_code=401,
+                    )
+                    resp.headers["X-Request-ID"] = rid
+                    return resp
             if request.url.path.startswith("/v1/"):
                 client = request.headers.get("x-api-client") or (request.client.host if request.client else "anon")
                 allowed, retry_after = limiter.allow(client)
@@ -228,7 +250,8 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None,
         if req.system not in SYSTEMS:
             raise ValidationError(f"unknown system {req.system}; expected one of {list(SYSTEMS)}")
         key = cache_key("query", req.model_dump(exclude={"use_cache"}), rt().repo.stats()["chunks"])
-        if req.use_cache:
+        use_cache = req.use_cache and req.conversation_id is None
+        if use_cache:
             hit = cache.get(key)
             if hit:
                 resp = AnswerResponse.model_validate(hit)
@@ -247,19 +270,49 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None,
         if req.tickers and req.system == "agent":
             # Explicit UI filters are appended as structured hints rather than trusting free text.
             question = f"{question} (companies: {', '.join(t.upper() for t in req.tickers)})"
-        resp = system.answer(
-            question,
-            filters=RetrievalFilters(
-                tickers=[t.upper() for t in req.tickers] if req.tickers else None,
-                fiscal_years=req.fiscal_years,
-                form_types=req.form_types,
-            ),
+        filters = RetrievalFilters(
+            tickers=[t.upper() for t in req.tickers] if req.tickers else None,
+            fiscal_years=req.fiscal_years,
+            form_types=req.form_types,
         )
+        if req.system == "agent":
+            resp = system.answer(question, filters=filters, conversation_id=req.conversation_id)
+        else:
+            resp = system.answer(question, filters=filters)
         resp.question = req.question
         resp.request_id = request_id_var.get()
-        if req.use_cache and not resp.abstained:
+        if use_cache and not resp.abstained:
             cache.set(key, resp.model_dump(mode="json"), settings.cache_ttl_seconds)
         return resp
+
+    @app.post("/v1/query/stream")
+    def query_stream(req: QueryRequest) -> StreamingResponse:
+        """Server-sent events: one ``node`` event per agent step, then the final ``answer``."""
+        if req.system != "agent":
+            raise ValidationError("streaming is available for the agent system only")
+        llm = get_llm(settings, req.llm_provider, req.llm_model) if req.llm_provider else rt().llm
+        options = AgentOptions(
+            use_sql_tools=req.use_sql_tools,
+            use_calculator=req.use_calculator,
+            verify_citations=req.verify_citations,
+            retrieval_mode=req.retrieval_mode,
+        )
+        system = build_system("agent", rt(), llm=llm, options=options)
+        rid = request_id_var.get()
+
+        def events():  # type: ignore[no-untyped-def]
+            try:
+                for event in system.stream(req.question, conversation_id=req.conversation_id):
+                    if event["type"] == "answer":
+                        resp = event["response"]
+                        resp.request_id = rid
+                        yield f"event: answer\ndata: {resp.model_dump_json()}\n\n"
+                    else:
+                        yield f"event: node\ndata: {json.dumps(event, default=str)}\n\n"
+            except Exception as exc:  # report, do not drop the connection silently
+                yield f"event: error\ndata: {json.dumps({'error': classify_exception(exc).to_dict()})}\n\n"
+
+        return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Request-ID": rid or ""})
 
     return app
 

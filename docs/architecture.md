@@ -136,7 +136,14 @@ flowchart LR
 Every stage records latency and the IDs it produced (`StageTrace`), so the UI's evidence
 viewer shows why a chunk ranked where it did.
 
-## 5. Module map
+## 5. Periods and follow-ups
+
+* Every metric value carries `fiscal_period` (`FY` or `Q1`–`Q4`). Quarterly durations come from
+  10-Q facts; Q4 is derived as FY − nine-month YTD when not tagged (cited inputs, flagged as derived).
+* A `conversation_id` attaches previous-turn entities. Short follow-ups ("What about AMD?",
+  "And in fiscal 2023?") inherit the missing companies/metrics/period; inherited fields are traced.
+
+## 6. Module map
 
 | Module | Responsibility |
 |---|---|
@@ -153,5 +160,6 @@ viewer shows why a chunk ranked where it did.
 | `llm/providers.py` | Claude provider, scripted test LLM, pricing, spend ledger |
 | `security.py` | prompt-injection scan / neutralize / wrap |
 | `evaluation/*` | datasets, systems A–F, metrics, runner, report |
-| `api/app.py`, `ui/streamlit_app.py`, `cli.py` | interfaces |
+| `api/app.py`, `ui/streamlit_app.py`, `cli.py` | interfaces: REST, SSE streaming (`/v1/query/stream`), UI with live progress, CLI (`doctor`, `real-run`, …) |
+| `agent/graph.py::ConversationStore` | previous-turn memory for follow-up questions (memory or Redis) |
 | `observability.py`, `logging_utils.py`, `cache.py`, `errors.py` | cross-cutting concerns |

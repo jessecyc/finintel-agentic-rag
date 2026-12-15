@@ -118,6 +118,8 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 60
     rate_limit_backend: Literal["memory", "redis"] = "memory"
     api_url: str = "http://localhost:8000"
+    # Optional API keys (comma-separated). When set, /v1/* requires header X-API-Key.
+    api_keys: Annotated[list[str], NoDecode] = Field(default_factory=list)
     max_question_chars: int = 2000
 
     # ------------------------------------------------------------------ observability
@@ -137,7 +139,7 @@ class Settings(BaseSettings):
     )
 
     # ------------------------------------------------------------------ validators
-    @field_validator("tickers", "form_types", mode="before")
+    @field_validator("tickers", "form_types", "api_keys", mode="before")
     @classmethod
     def _split_csv(cls, value: object) -> object:
         if isinstance(value, str):

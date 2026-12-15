@@ -22,9 +22,10 @@ after running `make ingest-demo && make dataset && make evaluate` (they will be 
 - **Engineered correctness and safety controls:** fiscal-year normalization for 52/53-week
   calendars, restatement-aware point-in-time queries that prevent look-ahead bias, a
   sqlglot-validated read-only SQL tool, layered prompt-injection defenses, and a citation
-  verifier that flagged 100% of 116 injected errors with 0 of 53 false positives
-  (synthetic test corpus). Shipped with 127 credential-free tests, including
-  PostgreSQL/pgvector integration tests, Docker, and GitHub Actions CI.
+  verifier that flagged 100% of 122 injected errors with 0 of 56 false positives
+  (synthetic test corpus). Shipped with 138 credential-free tests, including
+  PostgreSQL/pgvector integration tests, and green GitHub Actions CI (Python 3.12/3.13,
+  real pgvector service, Docker build).
 
 ## Template after the real-filing run
 

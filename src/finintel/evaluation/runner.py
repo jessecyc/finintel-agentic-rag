@@ -598,20 +598,25 @@ def run_evaluation(
     dataset_path: Path,
     include_ablations: bool = True,
     note: str | None = None,
+    config_names: list[str] | None = None,
+    include_retrieval: bool = True,
 ) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
     configs = MAIN_CONFIGS + (ABLATION_CONFIGS if include_ablations else [])
+    if config_names:
+        unknown = set(config_names) - {c.name for c in MAIN_CONFIGS + ABLATION_CONFIGS}
+        if unknown:
+            raise ValueError(f"unknown configs {sorted(unknown)}")
+        configs = [c for c in MAIN_CONFIGS + ABLATION_CONFIGS if c.name in config_names]
     rows, responses = run_answers(runtime, items, configs, llm)
-    retrieval_rows = run_retrieval(runtime, items)
+    retrieval_rows = run_retrieval(runtime, items) if include_retrieval else []
     summary = summarize_answers(rows, configs)
     by_cat = summarize_by_category(rows)
     retrieval = summarize_retrieval(retrieval_rows)
-    abl = (
-        ablation_deltas(rows, "F_agent", [c.name for c in ABLATION_CONFIGS] + ["E_rag_hybrid_rerank"])
-        if include_ablations
-        else []
-    )
+    present = {c.name for c in configs}
+    others = [c.name for c in ABLATION_CONFIGS] + ["E_rag_hybrid_rerank"]
+    abl = ablation_deltas(rows, "F_agent", [o for o in others if o in present]) if "F_agent" in present else []
     verifier = verifier_benchmark(runtime, responses.get("F_agent", {}))
     plots = make_plots(out, summary, retrieval, abl)
     meta = {

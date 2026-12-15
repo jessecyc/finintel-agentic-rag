@@ -34,12 +34,14 @@ text), **calculated results** (formula, inputs, steps), **interpretations** (lab
 | OpenTelemetry tracing (console / OTLP / Langfuse OTLP endpoint) | Implemented, unit-tested; **no Langfuse or Jaeger instance was run** |
 | Claude provider (structured outputs, spending limits, refusal fallback) | Implemented, tested against a fake client; **no paid calls were made** |
 | Evaluation harness: configs A–F, 6 ablations, retrieval and verifier benchmarks, bootstrap CIs, plots | Implemented, run on the synthetic corpus |
-| Docker, docker-compose, GitHub Actions | Written; **Docker is not installed on the development machine, so the images were not built here**; CI runs on push |
+| Docker, docker-compose, GitHub Actions | CI green (lint, tests on 3.12/3.13 with real Postgres+pgvector, **Docker image build**, evaluation smoke). The compose stack itself was not run (no Docker locally) |
 | AWS deployment | Reference architecture in [docs/deployment.md](docs/deployment.md); **not deployed** |
-| Real SEC corpus results | **Pending**: run `make ingest-demo && make dataset && make evaluate` with your `SEC_USER_AGENT` |
+| 10-Q / quarterly questions (incl. Q4 derived as FY − 9-month YTD), follow-up questions, SSE streaming, API-key auth, persistent spend cap | Implemented, tested |
+| Real SEC corpus results | **Pending**: set `SEC_USER_AGENT` (and optionally `ANTHROPIC_API_KEY`) in `.env`, then `python -m finintel real-run` |
 
-The test suite (127 tests, including PostgreSQL/pgvector integration tests) runs without
-credentials or network access.
+The test suite (138 tests, including PostgreSQL/pgvector integration tests) runs without
+credentials or network access. **CI is green** on GitHub Actions: lint, tests on Python 3.12 and 3.13 against a real
+`pgvector/pgvector:pg17` service, the Docker image build, and an evaluation smoke run.
 
 ## Architecture
 
@@ -77,7 +79,7 @@ More diagrams (sequence, data model, retrieval pipeline) are in
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[dev,ml,llm]"
 python -m finintel demo            # ingests a synthetic 3-company corpus and answers 4 questions
-pytest                             # 127 tests (integration tests need FININTEL_TEST_PG_URL or PGlite)
+pytest                             # 138 tests (integration tests need FININTEL_TEST_PG_URL or PGlite)
 ```
 
 The synthetic corpus contains **fictional companies** (Acme, Globex, Initech) in the exact
@@ -105,6 +107,18 @@ docker compose run --rm ingest
 open http://localhost:8501
 ```
 
+### API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /v1/query` | answer with any system (`agent`, `rag_*`, `direct_llm`); `conversation_id` enables follow-ups |
+| `POST /v1/query/stream` | server-sent events: one event per agent step, then the answer |
+| `POST /v1/search` | retrieval only, with per-stage scores and trace |
+| `GET /v1/metrics/{ticker}` | metric series (`metric`, `years`, `policy`), incl. derived metrics |
+| `GET /v1/companies`, `/v1/filings`, `/v1/config`, `/health`, `/ready` | metadata and probes |
+
+Set `FININTEL_API_KEYS=key1,key2` to require an `X-API-Key` header on `/v1/*`.
+
 ### Commands
 
 | Make target | Equivalent (Windows-friendly) | What it does |
@@ -118,6 +132,9 @@ open http://localhost:8501
 | `make evaluate` | `python -m finintel evaluate` | configs A–F + ablations → `results/latest/` |
 | `make benchmark` | `python benchmarks/run_benchmarks.py` | latency / throughput |
 | `make setup-pglite` | `python scripts/setup_pglite.py` | local Postgres+pgvector for tests without Docker |
+| `make doctor` | `python -m finintel doctor` | check `.env`, database, models (prints yes/no only) |
+| `make real-run` | `python -m finintel real-run` | ingest → dataset → evaluation → capped Claude run → benchmarks |
+| — | `python -m finintel llm-check` | one tiny structured-output call to Claude (opt-in) |
 
 ## Evaluation
 
@@ -128,18 +145,18 @@ nDCG@10, citation completeness/correctness, unsupported-claim rate, abstention r
 tool-selection accuracy, P50/P95 latency, tokens, and cost per successful query, with 95%
 bootstrap CIs. See [docs/evaluation-report.md](docs/evaluation-report.md).
 
-**Measured so far (synthetic corpus, 38 questions; harness validation, not a real-filing
+**Measured so far (synthetic corpus, 41 questions; harness validation, not a real-filing
 benchmark):**
 
 | | Accuracy [95% CI] |
 |---|---|
-| E. Hybrid + rerank RAG (extractive reader) | 0.579 [0.421, 0.737] |
+| E. Hybrid + rerank RAG (extractive reader) | 0.537 [0.390, 0.683] |
 | F. Agent | 1.000 [1.000, 1.000] |
-| F without calculator | 0.684 [0.526, 0.816] |
-| F without SQL/XBRL tools | 0.921 [0.816, 1.000] |
+| F without calculator | 0.707 [0.561, 0.854] |
+| F without SQL/XBRL tools | 0.854 [0.732, 0.951] |
 
-The citation verifier flagged 100% of injected numeric changes (42/42), wrong citations
-(10/10), fabricated citations (53/53), and altered quotes (11/11), with 0/53 false positives
+The citation verifier flagged 100% of injected numeric changes (45/45), wrong citations
+(10/10), fabricated citations (56/56), and altered quotes (11/11), with 0/56 false positives
 on unmodified claims. The agent scores 1.0 on the synthetic set because the corpus is clean
 and was generated by this project, so that run validates the pipeline, not its real-world
 accuracy. Real-filing numbers will replace these once `make evaluate` is run on ingested SEC

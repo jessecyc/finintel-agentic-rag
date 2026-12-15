@@ -5,6 +5,7 @@ B_rag_dense,conflict,1,0.0
 B_rag_dense,metric_lookup,8,1.0
 B_rag_dense,narrative,3,1.0
 B_rag_dense,profitability,3,0.0
+B_rag_dense,quarterly,3,0.0
 B_rag_dense,risk_change,3,0.0
 B_rag_dense,trend,3,0.0
 B_rag_dense,unanswerable,6,1.0
@@ -14,6 +15,7 @@ C_rag_bm25,conflict,1,0.0
 C_rag_bm25,metric_lookup,8,1.0
 C_rag_bm25,narrative,3,1.0
 C_rag_bm25,profitability,3,0.0
+C_rag_bm25,quarterly,3,0.0
 C_rag_bm25,risk_change,3,0.0
 C_rag_bm25,trend,3,0.0
 C_rag_bm25,unanswerable,6,1.0
@@ -23,6 +25,7 @@ D_rag_hybrid,conflict,1,0.0
 D_rag_hybrid,metric_lookup,8,1.0
 D_rag_hybrid,narrative,3,1.0
 D_rag_hybrid,profitability,3,0.0
+D_rag_hybrid,quarterly,3,0.0
 D_rag_hybrid,risk_change,3,0.0
 D_rag_hybrid,trend,3,0.0
 D_rag_hybrid,unanswerable,6,1.0
@@ -32,6 +35,7 @@ E_rag_hybrid_rerank,conflict,1,0.0
 E_rag_hybrid_rerank,metric_lookup,8,1.0
 E_rag_hybrid_rerank,narrative,3,1.0
 E_rag_hybrid_rerank,profitability,3,0.0
+E_rag_hybrid_rerank,quarterly,3,0.0
 E_rag_hybrid_rerank,risk_change,3,0.0
 E_rag_hybrid_rerank,trend,3,0.0
 E_rag_hybrid_rerank,unanswerable,6,1.0
@@ -41,6 +45,7 @@ F-dense_retrieval,conflict,1,1.0
 F-dense_retrieval,metric_lookup,8,1.0
 F-dense_retrieval,narrative,3,1.0
 F-dense_retrieval,profitability,3,1.0
+F-dense_retrieval,quarterly,3,1.0
 F-dense_retrieval,risk_change,3,1.0
 F-dense_retrieval,trend,3,1.0
 F-dense_retrieval,unanswerable,6,1.0
@@ -50,6 +55,7 @@ F-no_calculator,conflict,1,1.0
 F-no_calculator,metric_lookup,8,1.0
 F-no_calculator,narrative,3,1.0
 F-no_calculator,profitability,3,0.0
+F-no_calculator,quarterly,3,1.0
 F-no_calculator,risk_change,3,1.0
 F-no_calculator,trend,3,0.0
 F-no_calculator,unanswerable,6,1.0
@@ -59,6 +65,7 @@ F-no_rerank,conflict,1,1.0
 F-no_rerank,metric_lookup,8,1.0
 F-no_rerank,narrative,3,1.0
 F-no_rerank,profitability,3,1.0
+F-no_rerank,quarterly,3,1.0
 F-no_rerank,risk_change,3,1.0
 F-no_rerank,trend,3,1.0
 F-no_rerank,unanswerable,6,1.0
@@ -68,6 +75,7 @@ F-no_sql_no_rerank,conflict,1,0.0
 F-no_sql_no_rerank,metric_lookup,8,1.0
 F-no_sql_no_rerank,narrative,3,1.0
 F-no_sql_no_rerank,profitability,3,0.6667
+F-no_sql_no_rerank,quarterly,3,0.0
 F-no_sql_no_rerank,risk_change,3,1.0
 F-no_sql_no_rerank,trend,3,0.6667
 F-no_sql_no_rerank,unanswerable,6,1.0
@@ -77,6 +85,7 @@ F-no_sql_tools,conflict,1,0.0
 F-no_sql_tools,metric_lookup,8,1.0
 F-no_sql_tools,narrative,3,1.0
 F-no_sql_tools,profitability,3,0.6667
+F-no_sql_tools,quarterly,3,0.0
 F-no_sql_tools,risk_change,3,1.0
 F-no_sql_tools,trend,3,0.6667
 F-no_sql_tools,unanswerable,6,1.0
@@ -86,6 +95,7 @@ F-no_verification,conflict,1,1.0
 F-no_verification,metric_lookup,8,1.0
 F-no_verification,narrative,3,1.0
 F-no_verification,profitability,3,1.0
+F-no_verification,quarterly,3,1.0
 F-no_verification,risk_change,3,1.0
 F-no_verification,trend,3,1.0
 F-no_verification,unanswerable,6,1.0
@@ -95,6 +105,7 @@ F_agent,conflict,1,1.0
 F_agent,metric_lookup,8,1.0
 F_agent,narrative,3,1.0
 F_agent,profitability,3,1.0
+F_agent,quarterly,3,1.0
 F_agent,risk_change,3,1.0
 F_agent,trend,3,1.0
 F_agent,unanswerable,6,1.0
