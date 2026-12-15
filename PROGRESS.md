@@ -63,3 +63,11 @@ Python 3.13, CPU only), with the evidence named.
 * Persistent spending cap (`data/llm_spend.json`), explicit Anthropic base URL, refusal-fallback retry.
 * `finintel doctor`, `finintel llm-check`, `finintel real-run`; evaluation `--configs/--limit`.
 * Published to https://github.com/jessecyc/finintel-agentic-rag (CI green).
+
+## Real-data run (third session)
+
+* Ingested 8 companies / 40 filings / 8,905 chunks / 32,229 XBRL observations; spot checks exact.
+* Real-filing parser fixes: inline-span text joining (Microsoft), running page headers (Microsoft),
+  Intel heading variants; injection-scanner false positives fixed (11 → see `finintel rescan-security`).
+* Claude path verified against the live API (`finintel llm-check`: structured output OK, $0.0014).
+* `real-run --skip-ingest --run-name real_v1` executes the evaluation and the capped Claude run.

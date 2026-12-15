@@ -36,6 +36,7 @@ from pathlib import Path
 from finintel.errors import FinIntelError
 from finintel.financial.facts_service import FactsService
 from finintel.financial.metrics import BASE_METRICS, DERIVED_METRICS, metric_label
+from finintel.ingestion.filings import display_name
 from finintel.processing.text import value_surface_forms
 from finintel.storage.repository import ChunkRecord, Repository
 
@@ -160,8 +161,7 @@ class DatasetBuilder:
         self.items: list[EvalItem] = []
 
     def _name(self, t: str) -> str:
-        name = self.companies[t]["name"]
-        return re.sub(r"\b(Inc|Corp|Corporation|Incorporated|Co|Ltd)\.?$", "", name.replace(",", "")).strip()
+        return display_name(t, self.companies[t]["name"])
 
     def _id(self) -> str:
         return f"q{len(self.items) + 1:03d}"

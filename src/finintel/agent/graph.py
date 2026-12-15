@@ -47,6 +47,7 @@ from finintel.config import Settings
 from finintel.errors import FinIntelError, classify_exception
 from finintel.financial.facts_service import MetricSeries
 from finintel.financial.metrics import BASE_METRICS, DERIVED_METRICS, metric_label
+from finintel.ingestion.filings import display_name
 from finintel.llm.providers import LLM, LLMUsage
 from finintel.logging_utils import get_logger
 from finintel.nlu import CompanyRegistry, PreviousTurn, QueryAnalysis, classify
@@ -374,7 +375,7 @@ class FinancialAgent:
         t0 = time.perf_counter()
         ctx = state["ctx"]
         assert ctx.analysis is not None
-        companies = {c["ticker"]: c["name"] for c in self.tools.repo.list_companies()}
+        companies = {c["ticker"]: display_name(c["ticker"], c["name"]) for c in self.tools.repo.list_companies()}
         comp = compose(ctx.analysis, ctx.scope, ctx.evidence, companies, ctx.extra_unavailable, idf=self.tools.retrieval.bm25.idf)
         detail: dict[str, Any] = {"composer": "deterministic"}
         if ctx.llm is not None and not comp.abstained:

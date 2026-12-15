@@ -35,6 +35,7 @@ from finintel.agent.verifier import Verifier
 from finintel.analysis import ExtractiveReader
 from finintel.errors import FinIntelError, classify_exception
 from finintel.financial.metrics import DERIVED_METRICS, metric_label
+from finintel.ingestion.filings import display_name
 from finintel.llm.providers import LLM, LLMUsage
 from finintel.nlu import CompanyRegistry, classify
 from finintel.processing.text import estimate_tokens
@@ -172,7 +173,7 @@ class RAGSystem:
 
     def answer(self, question: str, *, filters: RetrievalFilters | None = None) -> AnswerResponse:
         started = time.perf_counter()
-        companies = {c["ticker"]: c["name"] for c in self.rt.repo.list_companies()}
+        companies = {c["ticker"]: display_name(c["ticker"], c["name"]) for c in self.rt.repo.list_companies()}
         registry = CompanyRegistry(self.rt.repo.list_companies())
         analysis = classify(question, registry)
         ents = analysis.entities

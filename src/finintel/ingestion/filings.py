@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -19,6 +20,34 @@ STATIC_CIKS = {
     "AVGO": 1730168,
     "TXN": 97476,
 }
+
+# Names analysts actually use (SEC legal names are e.g. "QUALCOMM INC/DE", "NVIDIA CORP").
+COMMON_NAMES = {
+    "AAPL": "Apple",
+    "MSFT": "Microsoft",
+    "NVDA": "NVIDIA",
+    "AMD": "AMD",
+    "INTC": "Intel",
+    "QCOM": "Qualcomm",
+    "AVGO": "Broadcom",
+    "TXN": "Texas Instruments",
+}
+_LEGAL_SUFFIX = re.compile(r"[\s,]+(inc|corp|corporation|incorporated|co|company|ltd|plc|holdings|group)\.?(/[a-z]{2})?$", re.I)
+
+
+def display_name(ticker: str, sec_name: str | None) -> str:
+    """Readable company name: common name for known tickers, else the SEC name without legal suffixes."""
+    if ticker in COMMON_NAMES:
+        return COMMON_NAMES[ticker]
+    name = (sec_name or "").strip()
+    previous = None
+    while previous != name:
+        previous = name
+        name = _LEGAL_SUFFIX.sub("", name).strip(" ,")
+    if name.isupper():
+        name = name.title()
+    return name or ticker
+
 
 COMPANY_ALIASES = {
     "AAPL": ["apple"],

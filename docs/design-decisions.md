@@ -138,3 +138,13 @@ use Redis `INCRBYFLOAT` or the provider's organization-level spend limits.
 **D24. SSE rather than WebSockets for progress.** Progress is one-way (server → client), and
 SSE works through standard HTTP proxies with no extra protocol. LangGraph's
 `stream_mode="updates"` yields once per node, so each SSE event is one agent step.
+
+**D25. Parse like a browser, then remove page furniture.** Real 10-Ks split words across inline
+elements and repeat "PART II / Item 7" on every page. Text is assembled the way a browser
+renders it (inline elements join; block elements separate), and bare Part/Item lines that repeat
+three or more times are dropped before sectioning. Both fixes came from inspecting section sizes
+on the real corpus (Microsoft's MD&A was attributed to Item 6).
+
+**D26. Tune security rules on real data, and measure false positives.** The injection scanner
+flagged 11 legitimate chunks ("Securities Act as …"). Rules were tightened so that each requires
+an attack-specific continuation, with tests for both the real false positives and real attacks.

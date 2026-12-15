@@ -123,7 +123,29 @@ Answer accuracy matches §2 (B–E 0.537, F 1.000). The E configuration's P50 la
 4. The retrieval benchmark found a real bug: filtering to exactly FY t missed FY-t values
    restated in the FY t+1 10-K. Inferred year filters now include t+1 for metric questions.
 
-## 4. What is not yet measured (and how to measure it)
+## 4. Real-filing corpus and data-quality findings
+
+Ingested 2026-12-15 with `python -m finintel ingest` (SEC User-Agent with the owner's contact,
+≤5 req/s): 8 companies, 40 filings (24 10-K: latest three fiscal years per company; 16 10-Q:
+latest two per company), 662 sections, 8,905 chunks, 32,229 XBRL fact observations. No filing
+failed to parse.
+
+Spot checks against published figures (all exact): NVIDIA FY2024 revenue $60.922B and gross
+margin 72.72%; Apple FY2023 revenue $383.285B and FCF $110.543B − $10.959B = $99.584B; Microsoft
+FY2024 revenue $245.122B.
+
+| Finding | Where | Fix / handling |
+|---|---|---|
+| Words split across inline `<span>`s ("PR"+"OPERTIES") | Microsoft | browser-like text extraction (inline joins, blocks separate) |
+| "PART II" / "Item 7" printed at the top of every page became fake headings; MD&A ended up in Item 6 "[Reserved]" (7.4k tokens) | Microsoft | running headers removed; titled headings preferred → MD&A 9.5k, Risk Factors 12.4k tokens |
+| Non-standard layout without "Item N." headings | Intel | short title variants ("Management's Discussion and Analysis", "Financial Statements and Supplemental Details") |
+| Financial statements placed under Item 15, cross-referenced from Item 8 | NVIDIA, Qualcomm | correct per filing; numbers come from XBRL anyway |
+| Filer's XBRL `fy` tag off by one for FY2011–FY2014 (49 facts) | NVIDIA | fiscal year derived from period end; tag only used as a sanity check |
+| Periods reported with different values across filings (restatements, split-adjusted per-share data) | all: AAPL 89, MSFT 97, NVDA 157, AMD 81, INTC 57, QCOM 118, AVGO 18, TXN 82 | every observation kept; `latest` / `original` / `as_of` policies |
+| Prompt-injection scanner false positives: "Securities Act as …", "report the value … as other assets" (11 of 8,905 chunks) | AMD, NVIDIA | rules tightened (role word required after "act as"; a figure required after "report … as"); `finintel rescan-security` |
+| "Semiconductor companies" resolved by SEC SIC code 3674 → AMD, AVGO, INTC, NVDA, TXN | Qualcomm is filed under a different SIC | documented behaviour |
+
+## 5. What is not yet measured (and how to measure it)
 
 | Gap | Command |
 |---|---|
@@ -132,7 +154,7 @@ Answer accuracy matches §2 (B–E 0.537, F 1.000). The E configuration's P50 la
 | Verification ablation with an LLM composer (unsupported-claim rate with vs without verification) | same as above; compare `F_agent` vs `F-no_verification` |
 | FinanceBench | `make financebench`, ingest its fiscal years, `python -m finintel evaluate --financebench evaluations/external/financebench_open_source.jsonl` |
 
-## 5. Limitations
+## 6. Limitations
 
 * Relevance labels are rule-based (value strings, sections, keywords), not human judgements.
   They can miss relevant chunks that phrase a value differently ("$60.9 billion").
