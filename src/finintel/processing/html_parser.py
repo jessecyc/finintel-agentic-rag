@@ -16,9 +16,10 @@ Design notes
 from __future__ import annotations
 
 import re
+import warnings
 from dataclasses import dataclass, field
 
-from bs4 import BeautifulSoup, NavigableString, Tag
+from bs4 import BeautifulSoup, NavigableString, Tag, XMLParsedAsHTMLWarning
 
 from finintel.errors import ParsingError
 from finintel.processing.text import normalize_whitespace
@@ -95,6 +96,25 @@ def _has_block_child(tag: Tag) -> bool:
     return any(isinstance(child, Tag) and (child.name in BLOCK_TAGS or child.name == "table") for child in tag.children)
 
 
+_BREAK_TAGS = {"br", "p", "div", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "table", "blockquote"}
+
+
+def element_text(el: Tag) -> str:
+    """Text as a browser would render it.
+
+    Adjacent inline elements are concatenated without a separator (EDGAR filings often split one
+    word across several ``<span>``s, e.g. Microsoft's "PR"+"OPERTIES"), while block elements and
+    ``<br>`` separate words. Comments and other non-text nodes are ignored.
+    """
+    parts: list[str] = []
+    for node in el.descendants:
+        if type(node) is NavigableString:
+            parts.append(str(node))
+        elif isinstance(node, Tag) and node.name in _BREAK_TAGS:
+            parts.append(" ")
+    return "".join(parts)
+
+
 def _clean_cell(text: str) -> str:
     return normalize_whitespace(text.replace("\xa0", " "))
 
@@ -137,7 +157,7 @@ def table_to_rows(table: Tag) -> list[list[str]]:
     for tr in table.find_all("tr"):
         cells: list[str] = []
         for td in tr.find_all(["td", "th"]):
-            text = _clean_cell(td.get_text(" "))
+            text = _clean_cell(element_text(td))
             try:
                 span = max(1, min(int(str(td.get("colspan") or 1)), 50))
             except (TypeError, ValueError):
@@ -204,7 +224,10 @@ def _detect_scale(text: str) -> str | None:
 def parse_html(html: str | bytes) -> list[Block]:
     """Parse an EDGAR HTML document into ordered blocks."""
     try:
-        soup = BeautifulSoup(html, "lxml")
+        with warnings.catch_warnings():
+            # EDGAR inline-XBRL documents are XHTML with an XML declaration; the HTML parser is intended.
+            warnings.simplefilter("ignore", XMLParsedAsHTMLWarning)
+            soup = BeautifulSoup(html, "lxml")
     except Exception as exc:  # pragma: no cover - lxml is very tolerant
         raise ParsingError(f"Unparseable HTML: {exc}") from exc
 
@@ -221,7 +244,7 @@ def parse_html(html: str | bytes) -> list[Block]:
 
     def flush_inline() -> None:
         if pending_inline:
-            txt = normalize_whitespace(" ".join(pending_inline))
+            txt = normalize_whitespace("".join(pending_inline))
             pending_inline.clear()
             if txt and not _PAGE_NOISE.match(txt):
                 blocks.append(Block("text", txt))
@@ -257,7 +280,7 @@ def parse_html(html: str | bytes) -> list[Block]:
                 continue
             if child.name in BLOCK_TAGS and not _has_block_child(child):
                 flush_inline()
-                txt = normalize_whitespace(child.get_text(" "))
+                txt = normalize_whitespace(element_text(child))
                 if txt and not _PAGE_NOISE.match(txt):
                     heading = len(txt) < 200 and _looks_bold(child)
                     blocks.append(Block("text", txt, is_heading=heading))
@@ -275,7 +298,7 @@ def parse_html(html: str | bytes) -> list[Block]:
                 flush_inline()
                 continue
             # Inline element (span, a, ix:nonfraction, font, b ...)
-            pending_inline.append(child.get_text(" "))
+            pending_inline.append(element_text(child))
         return None
 
     walk(body)

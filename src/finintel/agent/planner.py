@@ -336,7 +336,7 @@ def llm_plan(
         },
         default=str,
     )
-    plan, usage = llm.complete_json(system=PLANNER_SYSTEM, prompt=prompt, schema=LLMPlan, max_tokens=2000, budget_usd=budget_usd)
+    plan, usage = llm.complete_json(system=PLANNER_SYSTEM, prompt=prompt, schema=LLMPlan, max_tokens=4000, budget_usd=budget_usd)
     steps = []
     for s in plan.steps[:12]:
         try:

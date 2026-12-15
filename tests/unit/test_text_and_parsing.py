@@ -173,3 +173,43 @@ def test_context_header():
         filing_date="2024-02-21",
     )
     assert h == "Acme (ACME) 10-K FY2024, filed 2024-02-21 — Risk Factors"
+
+
+def test_words_split_across_spans_are_joined():
+    # Microsoft-style markup: one word split over two inline spans, words separated by blocks / <br>.
+    html = (
+        "<html><body><div><span>PR</span><span>OPERTIES</span></div>"
+        "<div><span>Our</span> <span>offices</span><br/>are leased.</div>"
+        "<table><tr><td><div>Year</div><div>Ended</div></td><td>2024</td></tr>"
+        "<tr><td>Revenue</td><td>$</td><td>1,000</td></tr></table></body></html>"
+    )
+    texts = [b.text for b in parse_html(html)]
+    assert "PROPERTIES" in texts and "Our offices are leased." in texts
+    assert any("Year Ended" in t for t in texts)
+
+
+def test_running_page_headers_do_not_split_sections():
+    # "PART II" / "Item 7" repeated at the top of every page (Microsoft) must not become headings.
+    body = []
+    for page in range(4):
+        body += [Block("text", "PART II"), Block("text", "Item 7")]
+        if page == 0:
+            body.append(Block("text", "ITEM 7. MANAGEMENT'S DISCUSSION AND ANALYSIS", is_heading=True))
+        body.append(Block("text", f"Results discussion paragraph {page}. " * 20))
+    body += [
+        Block("text", "ITEM 7A. QUANTITATIVE AND QUALITATIVE DISCLOSURES", is_heading=True),
+        Block("text", "Market risk text. " * 20),
+    ]
+    secs = {s.key: s for s in split_sections(body, "10-K")}
+    assert "Results discussion paragraph 3." in secs["mdna"].text
+    assert "Item 7" not in secs["mdna"].text.split("\n")
+
+
+def test_intel_style_short_headings():
+    blocks = [
+        Block("text", "Management’s Discussion and Analysis", is_heading=True),
+        Block("text", "Revenue rose. " * 30),
+        Block("text", "Financial Statements and Supplemental Details", is_heading=True),
+        Block("text", "Statements. " * 30),
+    ]
+    assert [s.key for s in split_sections(blocks, "10-K")] == ["mdna", "financial_statements"]

@@ -117,7 +117,7 @@ class DirectLLMSystem:
                 latency_ms=round((time.perf_counter() - started) * 1000, 2),
             )
         try:
-            out, usage = self.llm.complete_json(system=DIRECT_SYSTEM, prompt=question, schema=LLMReaderAnswer, max_tokens=1500)
+            out, usage = self.llm.complete_json(system=DIRECT_SYSTEM, prompt=question, schema=LLMReaderAnswer, max_tokens=3000)
         except FinIntelError as exc:
             info = classify_exception(exc)
             return AnswerResponse(
@@ -332,7 +332,7 @@ class RAGSystem:
             + [wrap_untrusted(f"doc:{s.chunk.id}", s.chunk.context_header, s.chunk.text) for s in chunks]
         )
         try:
-            out, usage = self.llm.complete_json(system=READER_SYSTEM, prompt=prompt, schema=LLMReaderAnswer, max_tokens=2000)
+            out, usage = self.llm.complete_json(system=READER_SYSTEM, prompt=prompt, schema=LLMReaderAnswer, max_tokens=4000)
         except FinIntelError as exc:
             info = classify_exception(exc)
             return AnswerResponse(

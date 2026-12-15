@@ -384,7 +384,7 @@ class FinancialAgent:
                     system=COMPOSER_SYSTEM,
                     prompt=llm_compose_prompt(ctx.question, comp, chunks),
                     schema=LLMComposition,
-                    max_tokens=3000,
+                    max_tokens=6000,
                     budget_usd=self._budget_left(ctx),
                 )
                 ctx.usage.add(usage)

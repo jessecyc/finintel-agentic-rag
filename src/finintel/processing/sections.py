@@ -12,6 +12,7 @@ Intel's custom layout) fall back to title-only matching ("Risk Factors").
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 from finintel.processing.html_parser import Block
@@ -62,9 +63,11 @@ TENQ_PART2: dict[str, tuple[str, str]] = {
 TITLE_FALLBACK = {
     "risk factors": "risk_factors",
     "management's discussion and analysis of financial condition and results of operations": "mdna",
-    "management’s discussion and analysis of financial condition and results of operations": "mdna",
+    "management's discussion and analysis": "mdna",  # Intel-style short heading
     "quantitative and qualitative disclosures about market risk": "market_risk",
     "financial statements and supplementary data": "financial_statements",
+    "financial statements and supplemental details": "financial_statements",  # Intel
+    "consolidated financial statements": "financial_statements",
     "business": "business",
     "legal proceedings": "legal_proceedings",
     "controls and procedures": "controls",
@@ -105,6 +108,24 @@ class _Candidate:
     title: str
     part: str | None
     priority: int  # 0 = "Item N." heading, 1 = title-only fallback
+    titled: bool = True  # False for a bare "Item 7" (no title text)
+
+
+_BARE_HEADER_RE = re.compile(r"^\s*(part\s+(iv|iii|ii|i)(\s*,\s*(iv|iii|ii|i))*|item\s*\d{1,2}\s*[a-c]?)\s*\.?\s*$", re.I)
+
+
+def drop_running_headers(blocks: list[Block], min_repeats: int = 3) -> list[Block]:
+    """Remove page furniture such as "PART II" / "Item 7" repeated at the top of every page.
+
+    Some filers (e.g. Microsoft) print the current Part and Item on each page; left in place,
+    those lines look like section headings and fragment the text.
+    """
+    counts = Counter(b.text.strip().lower() for b in blocks if b.kind == "text" and len(b.text) < 40)
+    return [
+        b
+        for b in blocks
+        if not (b.kind == "text" and _BARE_HEADER_RE.match(b.text) and counts[b.text.strip().lower()] >= min_repeats)
+    ]
 
 
 def _lookup(form: str, item: str, part: str | None) -> tuple[str, str] | None:
@@ -116,6 +137,7 @@ def _lookup(form: str, item: str, part: str | None) -> tuple[str, str] | None:
 
 
 def split_sections(blocks: list[Block], form: str = "10-K") -> list[Section]:
+    blocks = drop_running_headers(blocks)
     candidates: list[_Candidate] = []
     part: str | None = None
     for i, block in enumerate(blocks):
@@ -139,9 +161,9 @@ def split_sections(blocks: list[Block], form: str = "10-K") -> list[Section]:
             found = _lookup(form, item, part)
             if found:
                 title = im.group(2).strip(" .") or found[1]
-                candidates.append(_Candidate(i, item, found[0], title, part, 0))
+                candidates.append(_Candidate(i, item, found[0], title, part, 0, bool(im.group(2).strip(" ."))))
             continue
-        norm = text.lower().strip(" .:")
+        norm = text.lower().replace("’", "'").strip(" .:")
         if norm in TITLE_FALLBACK and (block.is_heading or len(text) < 90):
             key = TITLE_FALLBACK[norm]
             candidates.append(_Candidate(i, None, key, text.strip(" ."), part, 1))
@@ -155,16 +177,17 @@ def split_sections(blocks: list[Block], form: str = "10-K") -> list[Section]:
         end = candidates[pos + 1].index if pos + 1 < len(candidates) else len(blocks)
         return sum(estimate_tokens(b.text) for b in blocks[start + 1 : end])
 
-    best: dict[tuple[str, str | None], tuple[int, int, int]] = {}
+    best: dict[tuple[str, str | None], tuple[int, int, int, int]] = {}
     for pos, cand in enumerate(candidates):
         # 10-Q: the same item number exists in Part I and II -> key by semantic key.
         k = (cand.key, None)
-        score = (1 - cand.priority, span_tokens(pos))
+        # Prefer real headings, then headings with a title, then the longest span.
+        score = (1 - cand.priority, int(cand.titled), span_tokens(pos))
         prev = best.get(k)
-        if prev is None or score > (prev[0], prev[1]):
-            best[k] = (score[0], score[1], pos)
+        if prev is None or score > prev[:3]:
+            best[k] = (*score, pos)
 
-    chosen_positions = sorted(p for (_, _, p) in best.values())
+    chosen_positions = sorted(v[3] for v in best.values())
     # Drop title-only fallbacks that fall *inside* a chosen numbered section with the same key.
     chosen = [candidates[p] for p in chosen_positions if span_tokens(p) > 0 or candidates[p].priority == 0]
     chosen.sort(key=lambda c: c.index)
