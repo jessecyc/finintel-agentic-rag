@@ -14,6 +14,10 @@ number, and abstains when evidence is insufficient.
 > formula and inputs, a comparison table and trend chart, rule-based interpretation, and a
 > list of anything that could not be answered.
 
+![FinIntel UI: multi-company comparison with cited, verified figures](docs/images/ui-answer.jpg)
+
+<sub>Streamlit UI on the offline demo corpus (fictional companies). Live agent steps, latency, cost, context tokens and verification status above the answer.</sub>
+
 Answers keep four kinds of content apart: **retrieved facts** (cited XBRL values or filing
 text), **calculated results** (formula, inputs, steps), **interpretations** (labelled), and
 **unavailable information** (what is missing and why).
@@ -67,6 +71,8 @@ flowchart LR
   FI --> API[FastAPI] --> UI[Streamlit]
   API -. OTel spans .-> OBS[Jaeger / Langfuse]
 ```
+
+![Deterministic calculation breakdown with input citations](docs/images/ui-calculations.jpg)
 
 More diagrams (sequence, data model, retrieval pipeline) are in
 [docs/architecture.md](docs/architecture.md).

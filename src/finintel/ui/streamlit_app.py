@@ -204,7 +204,7 @@ if resp:
     with tabs[0]:
         for t in resp.get("tables", []):
             st.subheader(t["title"])
-            st.dataframe(pd.DataFrame(t["rows"], columns=t["columns"]), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(t["rows"], columns=t["columns"]), width="stretch", hide_index=True)
         series = pd.DataFrame(resp.get("chart_series", []))
         if not series.empty:
             for metric, df in series.groupby("label"):
@@ -223,14 +223,14 @@ if resp:
                     )
                     .properties(title=metric, height=260)
                 )
-                st.altair_chart(chart, use_container_width=True)
+                st.altair_chart(chart, width="stretch")
     with tabs[1]:
         if resp.get("facts"):
             st.dataframe(
                 pd.DataFrame(resp["facts"])[
                     ["ticker", "label", "fiscal_year", "display", "concept", "source", "restated", "citation_id"]
                 ],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
         if resp.get("unavailable"):
@@ -260,7 +260,7 @@ if resp:
                 st.text(e["text"])
     with tabs[5]:
         if resp.get("tool_calls"):
-            st.dataframe(pd.DataFrame(resp["tool_calls"]), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(resp["tool_calls"]), width="stretch", hide_index=True)
         for ev in resp.get("trace", []):
             with st.expander(f"{ev['node']} — {ev['latency_ms']:.1f} ms"):
                 st.json(ev.get("detail", {}))
