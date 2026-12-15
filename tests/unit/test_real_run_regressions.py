@@ -11,11 +11,17 @@ import pytest
 
 from finintel.agent.composer import display_pair
 from finintel.agent.planner import AgentOptions, PlannedStep, _compact_args, clean_plan_args, covers
-from finintel.agent.schemas import AnswerResponse, CalculationItem, Citation, Claim
+from finintel.agent.schemas import AnswerResponse, CalculationItem, Citation, Claim, FactItem
 from finintel.agent.verifier import Verifier
 from finintel.analysis import ExtractiveReader
 from finintel.evaluation.dataset import DatasetBuilder, EvalItem, ExpectedValue
-from finintel.evaluation.metrics import answer_correct, names_changed_risk, states_restatement, values_stated
+from finintel.evaluation.metrics import (
+    answer_correct,
+    margin_direction,
+    names_changed_risk,
+    states_restatement,
+    values_stated,
+)
 from finintel.evaluation.systems import build_system
 from finintel.financial.metrics import normalize_metric_key
 from finintel.llm.providers import ReplayLLM, ScriptedLLM
@@ -371,3 +377,49 @@ def test_failed_llm_calls_are_counted(runtime):
     assert _llm_failed(build_system("agent", runtime, llm=bad).answer(question))
     assert _llm_failed(build_system("rag_hybrid", runtime, llm=bad).answer(question))
     assert not _llm_failed(build_system("agent", runtime).answer(question))
+
+
+@pytest.mark.parametrize(
+    "text,direction",
+    [
+        ("Operating margin did not improve: it fell to 26%.", "down"),
+        ("No. Revenue grew strongly, but operating margin compressed sharply, from 45% to about 26%.", "down"),
+        ("Operating margin improved from about 44.6% to about 45.6%.", "up"),
+        ("Operating margin moved +2.10 percentage points to 27.90% — operating margin expanded despite lower revenue.", "up"),
+        ("Revenue grew but operating margin contracted, so growth did not translate into higher profitability.", "down"),
+        ("Revenue growth translated into higher operating profitability (operating leverage).", "up"),
+        ("Revenue growth did not translate into higher operating profitability.", "down"),
+        ("Operating margin moved -1.20 percentage points to 26% — revenue grew but operating margin contracted.", "down"),
+        ("The evidence cannot answer whether operating margin improved.", None),
+        ("Acme's operating margin for FY2025 was 45.62%.", None),  # a level is not an answer
+        ("Gross margin improved to 60%.", None),
+    ],
+)
+def test_margin_direction_reads_the_conclusion(text, direction):
+    assert margin_direction(text) == direction
+
+
+def test_profitability_answer_without_a_conclusion_is_wrong():
+    item = EvalItem(
+        "q",
+        "q",
+        "profitability",
+        True,
+        [ExpectedValue("ACME", "operating_margin", 2024, 0.3, "ratio")],
+        expected_text={"margin_expanded": True},
+    )
+    fact = FactItem(
+        citation_id="c",
+        ticker="ACME",
+        metric="operating_margin",
+        label="m",
+        fiscal_year=2024,
+        value=0.3,
+        unit="ratio",
+        display="30.00%",
+        source="document",
+    )
+    level = Claim(text="Operating margin was 30.00%.", citation_ids=["c"], kind="fact")
+    assert not answer_correct(item, _resp(facts=[fact], claims=[level]))
+    assert answer_correct(item, _resp(facts=[fact], claims=[level], interpretations=["Operating margin expanded."]))
+    assert not answer_correct(item, _resp(facts=[fact], claims=[level], interpretations=["Operating margin contracted."]))

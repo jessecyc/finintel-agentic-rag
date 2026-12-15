@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from collections.abc import Callable, Sequence
 
 from finintel.agent.schemas import AnswerResponse
@@ -64,6 +65,51 @@ def values_stated(resp: AnswerResponse, expected: Sequence[ExpectedValue]) -> in
     return sum(any(value_matches(n, abs(e.value), e.unit) for n in (ratios if e.unit == "ratio" else money)) for e in expected)
 
 
+_MARGIN_SUBJECT = re.compile(r"operating (?:profit )?(?:margins?|profitability)", re.I)
+_UNDECIDED = re.compile(
+    r"\b(?:cannot|can't|could not|unable to|does not (?:establish|show|say)|no (?:fy|fiscal|prior)[^.]{0,30}margin)", re.I
+)
+_MARGIN_DOWN = re.compile(
+    r"\b(?:(?:did|does|do|was|were|has|have) not|didn't|without) (?:\w+ ){0,2}?(?:improv|expand|translat|increas|rise|widen|grow)\w*"
+    r"|\b(?:contract|compress|declin|fell|fall|decreas|narrow|deteriorat|shr[aiu]nk|drop|lower|slipp|worse)\w*",
+    re.I,
+)
+_MARGIN_UP = re.compile(r"\b(?:improv|expand|expansion|rose|rise|rising|increas|widen|higher|grew|gain)\w*", re.I)
+
+
+def written_answer(resp: AnswerResponse) -> str:
+    """The prose a reader sees: claims and interpretations, plus the free-text answer of the baselines."""
+    parts = [*resp.interpretations, *(c.text for c in resp.claims)]
+    if resp.system != "agent":
+        parts.insert(0, resp.answer_markdown)
+    return "\n".join(parts)
+
+
+def margin_direction(text: str) -> str | None:
+    """Direction of operating margin that the text concludes ("up", "down"), or None if it does not.
+
+    The first sentence about the company's operating margin that takes a side decides. Sentences that
+    only state the level, or that say the comparison is impossible, take no side.
+    """
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", text):
+        subjects = list(_MARGIN_SUBJECT.finditer(sentence))
+        if not subjects:
+            continue
+        subject = subjects[-1]  # "margin moved -1.2 points to 26% - revenue grew but operating margin contracted"
+        if _UNDECIDED.search(sentence):
+            return None
+        # The direction word closest after the subject wins ("operating margin expanded despite lower
+        # revenue" is up); otherwise the closest one before it ("higher operating profitability").
+        after, before = sentence[subject.end() :], sentence[max(0, subject.start() - 60) : subject.start()]
+        hits = [(m.start(), d) for d, rx in (("down", _MARGIN_DOWN), ("up", _MARGIN_UP)) for m in rx.finditer(after)]
+        if hits:
+            return min(hits)[1]
+        hits = [(m.end(), d) for d, rx in (("down", _MARGIN_DOWN), ("up", _MARGIN_UP)) for m in rx.finditer(before)]
+        if hits:  # "did not translate into higher operating profitability": the negation wins
+            return "down" if re.search(r"\bnot\b|n't\b", before) else max(hits)[1]
+    return None
+
+
 def states_restatement(text: str, restatement: dict) -> bool:
     """Whether ``text`` gives both the originally reported and the revised value.
 
@@ -97,7 +143,7 @@ def answer_correct(item: EvalItem, resp: AnswerResponse, retrieved_grades: list[
     """Question-level correctness.
 
     * numeric categories – every expected value present and within tolerance
-    * profitability – values correct and the margin-direction conclusion stated
+    * profitability – values correct and the answer concludes the right direction of operating margin
     * narrative – not abstained and at least one cited/evidence chunk is relevant (proxy)
     * risk_change – a claim describes a risk factor that was actually added or removed
     * conflict – a claim states both the original and the revised value of a real restatement
@@ -110,13 +156,8 @@ def answer_correct(item: EvalItem, resp: AnswerResponse, retrieved_grades: list[
     if item.expected_values:
         c, n = score_values(resp, item.expected_values)
         ok = c == n
-        # If a system states a conclusion, it must have the right direction.
-        if ok and item.category == "profitability" and "margin_expanded" in item.expected_text and resp.interpretations:
-            text = " ".join(resp.interpretations).lower()
-            if item.expected_text["margin_expanded"]:
-                ok = "translated into higher" in text or "expanded" in text
-            else:
-                ok = "did not translate" in text or "contracted" in text or "declined" in text
+        if ok and item.category == "profitability" and "margin_expanded" in item.expected_text:
+            ok = margin_direction(written_answer(resp)) == ("up" if item.expected_text["margin_expanded"] else "down")
         return ok
     if item.category == "narrative":
         return any(g > 0 for g in retrieved_grades or [])
