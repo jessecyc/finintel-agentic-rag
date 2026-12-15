@@ -1,0 +1,95 @@
+{
+  "settings": {
+    "database": "sqlite",
+    "embedding": "fastembed",
+    "reranker": "cross_encoder"
+  },
+  "machine": {
+    "python": "3.13.5",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "AMD64 Family 25 Model 33 Stepping 0, AuthenticAMD"
+  },
+  "runtime_build_s": 2.518,
+  "corpus": {
+    "companies": 8,
+    "filings": 40,
+    "sections": 667,
+    "chunks": 9705,
+    "embeddings": 9705,
+    "financial_facts": 32229
+  },
+  "bm25_build_ms": 1538.87,
+  "retrieval_latency": {
+    "bm25": {
+      "n": 45,
+      "p50_ms": 7.55,
+      "p95_ms": 10.15,
+      "mean_ms": 7.65
+    },
+    "dense": {
+      "n": 45,
+      "p50_ms": 13.36,
+      "p95_ms": 14.53,
+      "mean_ms": 13.35
+    },
+    "hybrid": {
+      "n": 45,
+      "p50_ms": 18.08,
+      "p95_ms": 21.01,
+      "mean_ms": 18.47
+    },
+    "hybrid_rerank": {
+      "n": 45,
+      "p50_ms": 2004.49,
+      "p95_ms": 2081.8,
+      "mean_ms": 1960.28
+    }
+  },
+  "agent_latency": {
+    "metric_lookup": {
+      "n": 3,
+      "p50_ms": 22.57,
+      "p95_ms": 30.68,
+      "mean_ms": 24.73
+    },
+    "calculation": {
+      "n": 3,
+      "p50_ms": 29.35,
+      "p95_ms": 29.36,
+      "mean_ms": 29.27
+    },
+    "comparison": {
+      "n": 3,
+      "p50_ms": 45.09,
+      "p95_ms": 45.42,
+      "mean_ms": 44.96
+    },
+    "narrative": {
+      "n": 3,
+      "p50_ms": 24.78,
+      "p95_ms": 25.8,
+      "mean_ms": 25.05
+    },
+    "risk_change": {
+      "n": 3,
+      "p50_ms": 266.08,
+      "p95_ms": 266.33,
+      "mean_ms": 265.27
+    }
+  },
+  "embedding_throughput_chunks_per_s": 8.1,
+  "api_latency": {
+    "uncached": {
+      "n": 3,
+      "p50_ms": 53.56,
+      "p95_ms": 59.59,
+      "mean_ms": 55.41
+    },
+    "cached": {
+      "n": 3,
+      "p50_ms": 7.17,
+      "p95_ms": 7.67,
+      "mean_ms": 7.3
+    }
+  }
+}

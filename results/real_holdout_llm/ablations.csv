@@ -1,0 +1,2 @@
+config,vs,n,accuracy,baseline_accuracy,delta,delta_ci_low,delta_ci_high,unsupported_claim_rate
+F-no_verification,F_agent,36,0.8611,0.8611,0.0,0.0,0.0,0.0245

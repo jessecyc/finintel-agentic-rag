@@ -1,0 +1,5 @@
+config,description,n,status,accuracy,accuracy_ci_low,accuracy_ci_high,numeric_accuracy,numeric_ci_low,numeric_ci_high,numeric_n,numeric_stated_in_text,llm_errors,value_level_accuracy,appropriate_abstention_rate,false_abstention_rate,citation_completeness,citation_correctness,unsupported_claim_rate,tool_selection_accuracy,latency_p50_ms,latency_p95_ms,avg_context_tokens,llm_tokens_total,cost_usd_total,cost_per_successful_query_usd
+A_direct_llm,"Direct LLM, no retrieval",3,ok,0.6667,0.3333,1.0,1.0,1.0,1.0,2,1.0,0,1.0,,0.0,0.0,,0.0,,5160.55,9701.78,0.0,5014,0.050008,0.025004
+D_rag_hybrid,Hybrid BM25+dense (RRF) RAG,3,ok,0.6667,0.3333,1.0,1.0,1.0,1.0,2,1.0,0,1.0,,0.0,1.0,1.0,0.2857,,4952.27,9589.96,2241.0,18957,0.1105,0.05525
+F_agent,Agentic RAG with structured tools,3,ok,1.0,1.0,1.0,1.0,1.0,1.0,2,1.0,0,1.0,,0.0,1.0,1.0,0.0,1.0,7863.3,11147.6,1945.3,21285,0.131348,0.043783
+F-no_verification,Agent without citation verification,3,ok,1.0,1.0,1.0,1.0,1.0,1.0,2,1.0,0,1.0,,0.0,1.0,1.0,0.0,1.0,7850.76,11143.46,1945.3,21285,0.131348,0.043783

@@ -1,0 +1,13 @@
+config,category,n,accuracy
+A_direct_llm,calculation,1,1.0
+A_direct_llm,comparison,1,1.0
+A_direct_llm,conflict,1,0.0
+D_rag_hybrid,calculation,1,1.0
+D_rag_hybrid,comparison,1,1.0
+D_rag_hybrid,conflict,1,0.0
+F-no_verification,calculation,1,1.0
+F-no_verification,comparison,1,1.0
+F-no_verification,conflict,1,1.0
+F_agent,calculation,1,1.0
+F_agent,comparison,1,1.0
+F_agent,conflict,1,1.0
