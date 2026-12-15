@@ -96,6 +96,7 @@ production ingestion code runs end to end.
 
 ```bash
 cp .env.example .env               # set SEC_USER_AGENT="Your Name your.email@domain.com"
+# Windows: powershell -ExecutionPolicy Bypass -File scripts\configure_env.ps1   (prompts for email + API key)
 python -m finintel ingest          # make ingest-demo  (~60 SEC requests, cached under data/cache)
 python -m finintel ask "Compare NVIDIA and AMD's revenue growth and gross margins over the past three fiscal years."
 python -m finintel serve           # API on :8000  (make run)
